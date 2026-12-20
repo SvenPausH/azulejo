@@ -111,4 +111,5 @@ Images are built by GitHub Actions (`.github/workflows/docker.yml`) for `linux/a
 
 ## License
 
-MIT
+Azulejo is free software under the [GNU General Public License v3.0](LICENSE).
+All Go dependencies use GPL-compatible licenses (BSD, MIT, Apache-2.0).

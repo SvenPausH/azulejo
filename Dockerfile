@@ -13,7 +13,7 @@ RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH \
 FROM gcr.io/distroless/static-debian12:nonroot
 LABEL org.opencontainers.image.title="Azulejo" \
       org.opencontainers.image.description="Self-hosted app portal with tiles, SSO and internal/external links" \
-      org.opencontainers.image.licenses="MIT"
+      org.opencontainers.image.licenses="GPL-3.0-only"
 COPY --from=build /out/azulejo /azulejo
 COPY --from=build --chown=65532:65532 /out/data /data
 ENV AZULEJO_DATA=/data AZULEJO_LISTEN=:8080
