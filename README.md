@@ -7,7 +7,7 @@ One Docker container, no separate web server, no database server.
 
 ## Features
 
-- **Tiles** with logo, name, description, category and accent color. Responsive grid for desktop and phone, light and dark mode.
+- **Tiles** with logo, name, description, category and accent color. Responsive grid for desktop and phone. Light and dark mode: follows the system or can be switched with the button in the header (saved in the browser).
 - **Shared tiles** maintained by admins, visible to everyone, to all logged-in users, or only to selected **groups**.
 - **Personal tiles**: every logged-in user can add their own.
 - **Internal and external address per tile.** Azulejo detects whether you are at home or outside:

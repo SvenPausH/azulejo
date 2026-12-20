@@ -52,6 +52,24 @@
     p.hidden = !msg;
   }
 
+  // ---------- theme ----------
+  const THEMES = { auto: ['◐', 'Automatisch (wie das System)'], light: ['☀', 'Hell'], dark: ['☾', 'Dunkel'] };
+  function renderTheme() {
+    const t = window.azulejoTheme.get();
+    const b = $('#theme-btn');
+    b.textContent = THEMES[t][0];
+    b.title = `Darstellung: ${THEMES[t][1]}. Klicken zum Wechseln.`;
+    b.setAttribute('aria-label', b.title);
+  }
+  $('#theme-btn').addEventListener('click', () => {
+    const order = ['auto', 'light', 'dark'];
+    const next = order[(order.indexOf(window.azulejoTheme.get()) + 1) % order.length];
+    window.azulejoTheme.set(next);
+    renderTheme();
+    toast(`Darstellung: ${THEMES[next][1]}`);
+  });
+  renderTheme();
+
   // ---------- network ----------
   const NET_KEY = 'azulejo.net';
   function netOverride() { return localStorage.getItem(NET_KEY) || 'auto'; }
