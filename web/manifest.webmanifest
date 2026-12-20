@@ -1,0 +1,9 @@
+{
+  "name": "Azulejo",
+  "short_name": "Azulejo",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#f4f6fa",
+  "theme_color": "#1d4f91",
+  "icons": [{ "src": "/logo.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }]
+}

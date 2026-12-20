@@ -1,0 +1,29 @@
+services:
+  azulejo:
+    image: ghcr.io/svenpaush/azulejo:latest
+    container_name: azulejo
+    restart: unless-stopped
+    ports:
+      - "8080:8080"
+    volumes:
+      - azulejo-data:/data
+    environment:
+      AZULEJO_TITLE: "Azulejo"
+      # Public address, needed for SSO (redirect URL = BASE_URL/auth/oidc/callback)
+      AZULEJO_BASE_URL: "https://portal.example.org"
+      # Initial admin, only used when the database is empty.
+      AZULEJO_ADMIN_USER: "admin"
+      AZULEJO_ADMIN_PASSWORD: "change-me-please"
+      # Which client IPs count as "home network" (default: all private ranges).
+      # AZULEJO_INTERNAL_NETWORKS: "192.168.178.0/24,fd00::/8"
+      # Proxies allowed to set X-Forwarded-For (default: private ranges).
+      # AZULEJO_TRUSTED_PROXIES: "172.17.0.1,192.168.178.2"
+
+      # --- SSO with EGroupware (optional) ---
+      # OIDC_EGROUPWARE_URL: "https://egw.example.org/egroupware"
+      # OIDC_CLIENT_ID: "azulejo"
+      # OIDC_CLIENT_SECRET: "secret-from-egroupware"
+      # OIDC_ADMIN_GROUP: "Admins"
+
+volumes:
+  azulejo-data:

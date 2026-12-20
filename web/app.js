@@ -1,0 +1,641 @@
+'use strict';
+(() => {
+  const $ = (s, root = document) => root.querySelector(s);
+  const $$ = (s, root = document) => [...root.querySelectorAll(s)];
+
+  // Small DOM builder: never uses innerHTML, so user data is always text.
+  function h(tag, attrs = {}, ...kids) {
+    const el = document.createElement(tag);
+    for (const [k, v] of Object.entries(attrs || {})) {
+      if (v === undefined || v === null || v === false) continue;
+      if (k === 'class') el.className = v;
+      else if (k === 'style') Object.assign(el.style, v);
+      else if (k.startsWith('on')) el.addEventListener(k.slice(2), v);
+      else if (k === 'dataset') Object.assign(el.dataset, v);
+      else el.setAttribute(k, v === true ? '' : v);
+    }
+    for (const kid of kids.flat()) {
+      if (kid === null || kid === undefined || kid === false) continue;
+      el.append(kid instanceof Node ? kid : document.createTextNode(String(kid)));
+    }
+    return el;
+  }
+
+  const state = { data: null, editMode: false, view: 'tiles', users: [], adminTiles: [] };
+
+  // ---------- API ----------
+  async function api(method, url, body) {
+    const opt = { method, headers: { 'X-Azulejo': '1' }, credentials: 'same-origin' };
+    if (body instanceof FormData) opt.body = body;
+    else if (body !== undefined) {
+      opt.headers['Content-Type'] = 'application/json';
+      opt.body = JSON.stringify(body);
+    }
+    const res = await fetch(url, opt);
+    let data = null;
+    try { data = await res.json(); } catch { /* empty */ }
+    if (!res.ok) throw new Error((data && data.error) || `Fehler ${res.status}`);
+    return data;
+  }
+
+  function toast(msg, ms = 3200) {
+    const t = $('#toast');
+    t.textContent = msg;
+    t.hidden = false;
+    clearTimeout(toast.timer);
+    toast.timer = setTimeout(() => { t.hidden = true; }, ms);
+  }
+
+  function showErr(form, msg) {
+    const p = $('.err', form);
+    p.textContent = msg || '';
+    p.hidden = !msg;
+  }
+
+  // ---------- network ----------
+  const NET_KEY = 'azulejo.net';
+  function netOverride() { return localStorage.getItem(NET_KEY) || 'auto'; }
+  function isInternal() {
+    const o = netOverride();
+    if (o === 'internal') return true;
+    if (o === 'external') return false;
+    return !!(state.data && state.data.network.internal);
+  }
+  function renderNet() {
+    const b = $('#net-badge');
+    const internal = isInternal();
+    const manual = netOverride() !== 'auto';
+    b.className = 'net-badge ' + (internal ? 'internal' : 'external') + (manual ? ' override' : '');
+    b.textContent = (internal ? 'Heimnetz' : 'Unterwegs') + (manual ? ' (manuell)' : '');
+    const n = state.data.network;
+    b.title = `Erkannt: ${n.internal ? 'Heimnetz' : 'von außen'} (IP ${n.client_ip || '?'}, über ${n.reason === 'host' ? 'Hostname' : 'IP-Adresse'}).\nKlicken zum manuellen Umschalten.`;
+    $('#net-detail').textContent = `Deine IP: ${n.client_ip || 'unbekannt'}`;
+  }
+  $('#net-badge').addEventListener('click', () => {
+    const o = netOverride();
+    if (o === 'auto') {
+      localStorage.setItem(NET_KEY, state.data.network.internal ? 'external' : 'internal');
+    } else {
+      localStorage.removeItem(NET_KEY);
+    }
+    renderNet();
+    renderTiles();
+    toast(netOverride() === 'auto' ? 'Netzwerk wieder automatisch erkannt.' : 'Netzwerk manuell umgeschaltet.');
+  });
+
+  // Decide which link a tile opens and which links are usable.
+  function linkInfo(t) {
+    const hasI = !!t.internal_url, hasE = !!t.external_url;
+    const internal = isInternal();
+    let kind;
+    if (!internal) kind = hasE ? 'external' : 'internal';
+    else if (hasI && hasE) kind = t.preferred === 'internal' ? 'internal' : 'external';
+    else kind = hasI ? 'internal' : 'external';
+    const url = kind === 'internal' ? t.internal_url : t.external_url;
+    const internalOff = !internal && hasI;
+    return { hasI, hasE, kind, url, internalOff, unavailable: kind === 'internal' && internalOff };
+  }
+
+  // ---------- rendering ----------
+  function canEdit(t) {
+    const u = state.data.user;
+    if (!u) return false;
+    return t.owner_id === null ? u.is_admin : t.owner_id === u.id;
+  }
+
+  function logoEl(t, cls = 'logo') {
+    if (t.icon) {
+      return h('div', { class: cls }, h('img', { src: t.icon, alt: '', loading: 'lazy' }));
+    }
+    const letter = (t.title || '?').trim().charAt(0).toUpperCase();
+    return h('div', { class: cls + ' letter' }, letter);
+  }
+
+  function tileEl(t) {
+    const li = linkInfo(t);
+    const editable = state.editMode && canEdit(t);
+    const target = t.new_tab ? '_blank' : null;
+    const rel = t.new_tab ? 'noopener noreferrer' : null;
+    const el = h('div', {
+      class: 'tile' + (li.unavailable && !state.editMode ? ' unavailable' : '') + (editable ? ' editable' : ''),
+      style: t.color ? { '--accent': t.color } : null,
+      dataset: { id: t.id },
+    });
+    if (editable) {
+      el.append(h('span', { class: 'edit-mark', 'aria-hidden': 'true' }, '✎'));
+      el.append(h('button', { class: 'stretch', type: 'button', style: { background: 'none', border: 0, cursor: 'pointer' },
+        'aria-label': `${t.title} bearbeiten`, onclick: () => openTileEditor(t) }));
+      el.draggable = true;
+      wireDrag(el);
+    } else if (!li.unavailable && !state.editMode) {
+      el.append(h('a', { class: 'stretch', href: li.url, target, rel, 'aria-label': t.title }));
+    }
+    if (t.owner_id !== null) el.append(h('span', { class: 'badge' }, 'Meine'));
+    el.append(logoEl(t));
+    el.append(h('div', { class: 'name' }, t.title));
+    if (t.description) el.append(h('div', { class: 'desc' }, t.description));
+    if (li.unavailable && !state.editMode) {
+      el.append(h('div', { class: 'note' }, 'Nur im Heimnetz'));
+    }
+    if (li.hasI && li.hasE) {
+      const chip = (kind, label, url, off) => off
+        ? h('span', { class: 'chip off', title: 'Nur im Heimnetz erreichbar' }, label)
+        : h('a', { class: 'chip' + (li.kind === kind ? ' active' : ''), href: url, target, rel,
+            title: url, onclick: (e) => { if (state.editMode) e.preventDefault(); } }, label);
+      el.append(h('div', { class: 'links' },
+        chip('internal', 'Intern', t.internal_url, li.internalOff),
+        chip('external', 'Extern', t.external_url, false)));
+    }
+    return el;
+  }
+
+  function matches(t, q) {
+    if (!q) return true;
+    return [t.title, t.description, t.category, t.internal_url, t.external_url]
+      .some((s) => (s || '').toLowerCase().includes(q));
+  }
+
+  function renderTiles() {
+    const root = $('#tiles');
+    root.replaceChildren();
+    const q = $('#search').value.trim().toLowerCase();
+    const tiles = state.data.tiles.filter((t) => matches(t, q));
+    const sections = new Map();
+    for (const t of tiles) {
+      const name = t.category || (t.owner_id !== null ? 'Meine Kacheln' : 'Anwendungen');
+      if (!sections.has(name)) sections.set(name, []);
+      sections.get(name).push(t);
+    }
+    for (const [name, list] of sections) {
+      root.append(h('section', { class: 'section' },
+        h('h2', {}, name),
+        h('div', { class: 'grid' }, list.map(tileEl))));
+    }
+    const empty = $('#empty');
+    empty.hidden = tiles.length > 0;
+    if (!tiles.length) {
+      empty.textContent = q ? 'Keine Kachel passt zur Suche.'
+        : state.data.user ? 'Noch keine Kacheln. Über das Menü kannst du welche hinzufügen.'
+        : 'Noch keine freigegebenen Kacheln. Melde dich an, um mehr zu sehen.';
+    }
+    // categories for the editor
+    const cats = [...new Set(state.data.tiles.map((t) => t.category).filter(Boolean))].sort();
+    $('#categories').replaceChildren(...cats.map((c) => h('option', { value: c })));
+  }
+
+  function renderUser() {
+    const u = state.data.user;
+    $('#login-btn').hidden = !!u;
+    $('#user-menu').hidden = !u;
+    $$('.admin-only').forEach((el) => { el.hidden = !(u && u.is_admin); });
+    if (u) {
+      const name = u.display_name || u.username;
+      $('#user-name').textContent = name;
+      $('#user-avatar').textContent = name.charAt(0).toUpperCase();
+    } else {
+      state.editMode = false;
+    }
+    $('#edit-bar').hidden = !state.editMode;
+  }
+
+  async function load() {
+    state.data = await api('GET', '/api/state');
+    document.title = state.data.title;
+    $('#site-title').textContent = state.data.title;
+    $('#version').textContent = state.data.version;
+    renderNet();
+    renderUser();
+    if (state.view === 'admin' && !(state.data.user && state.data.user.is_admin)) state.view = 'tiles';
+    showView();
+    renderTiles();
+  }
+
+  function showView() {
+    $('#main').hidden = state.view !== 'tiles';
+    $('#admin').hidden = state.view !== 'admin';
+    $('.search').style.visibility = state.view === 'tiles' ? '' : 'hidden';
+  }
+
+  $('#search').addEventListener('input', renderTiles);
+  document.addEventListener('keydown', (e) => {
+    if (e.key === '/' && document.activeElement.tagName !== 'INPUT' && !$('dialog[open]')) {
+      e.preventDefault();
+      $('#search').focus();
+    }
+  });
+
+  // ---------- drag to reorder ----------
+  let dragEl = null;
+  function wireDrag(el) {
+    el.addEventListener('dragstart', (e) => {
+      dragEl = el;
+      el.classList.add('dragging');
+      e.dataTransfer.effectAllowed = 'move';
+    });
+    el.addEventListener('dragend', () => {
+      el.classList.remove('dragging');
+      $$('.drop-target').forEach((x) => x.classList.remove('drop-target'));
+      dragEl = null;
+    });
+    el.addEventListener('dragover', (e) => {
+      if (!dragEl || dragEl === el || dragEl.parentNode !== el.parentNode) return;
+      e.preventDefault();
+      el.classList.add('drop-target');
+    });
+    el.addEventListener('dragleave', () => el.classList.remove('drop-target'));
+    el.addEventListener('drop', async (e) => {
+      e.preventDefault();
+      el.classList.remove('drop-target');
+      if (!dragEl || dragEl === el || dragEl.parentNode !== el.parentNode) return;
+      const kids = [...el.parentNode.children];
+      if (kids.indexOf(dragEl) < kids.indexOf(el)) el.after(dragEl); else el.before(dragEl);
+      // Save the order of all editable tiles as they appear now.
+      const ids = $$('#tiles .tile.editable').map((x) => Number(x.dataset.id));
+      try {
+        await api('POST', '/api/tiles/order', ids);
+        await load();
+      } catch (err) { toast(err.message); }
+    });
+  }
+
+  // ---------- dialogs ----------
+  document.addEventListener('click', (e) => {
+    const c = e.target.closest('[data-close]');
+    if (c) c.closest('dialog').close();
+  });
+
+  // user menu
+  const menuList = $('#user-menu-list');
+  $('#user-btn').addEventListener('click', (e) => {
+    e.stopPropagation();
+    menuList.hidden = !menuList.hidden;
+    $('#user-btn').setAttribute('aria-expanded', String(!menuList.hidden));
+  });
+  document.addEventListener('click', () => { menuList.hidden = true; });
+
+  document.addEventListener('click', async (e) => {
+    const b = e.target.closest('[data-action]');
+    if (!b) return;
+    const act = b.dataset.action;
+    switch (act) {
+      case 'add-tile': openTileEditor(null); break;
+      case 'edit-mode':
+        state.view = 'tiles'; state.editMode = true; showView(); renderUser(); renderTiles(); break;
+      case 'edit-done': state.editMode = false; renderUser(); renderTiles(); break;
+      case 'admin': state.view = 'admin'; state.editMode = false; renderUser(); showView(); loadAdmin(); break;
+      case 'admin-close': state.view = 'tiles'; showView(); load(); break;
+      case 'password': openPassword(); break;
+      case 'logout':
+        await api('POST', '/api/logout');
+        state.view = 'tiles';
+        await load();
+        toast('Abgemeldet.');
+        break;
+      case 'user-new': openUserEditor(null); break;
+      case 'group-new': openGroupEditor(null); break;
+      case 'shared-new': openTileEditor(null, true); break;
+    }
+  });
+
+  // login
+  $('#login-btn').addEventListener('click', () => {
+    const sso = state.data.sso;
+    $('#sso-btn').hidden = !sso.enabled;
+    $('#sso-sep').hidden = !sso.enabled;
+    $('#sso-btn').textContent = `Mit ${sso.name} anmelden`;
+    showErr($('#form-login'), '');
+    $('#form-login').reset();
+    $('#dlg-login').showModal();
+  });
+  $('#form-login').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const f = e.target;
+    try {
+      await api('POST', '/api/login', { username: f.username.value, password: f.password.value });
+      $('#dlg-login').close();
+      await load();
+    } catch (err) { showErr(f, err.message); }
+  });
+
+  // password
+  function openPassword() {
+    const f = $('#form-password');
+    f.reset();
+    showErr(f, '');
+    $('#pw-current-label').hidden = !state.data.user.has_password;
+    $('#dlg-password').showModal();
+  }
+  $('#form-password').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const f = e.target;
+    try {
+      await api('POST', '/api/password', { current: f.current.value, new: f.new.value });
+      $('#dlg-password').close();
+      await load();
+      toast('Passwort geändert.');
+    } catch (err) { showErr(f, err.message); }
+  });
+
+  // ---------- tile editor ----------
+  let editingTile = null;
+  let tileIcon = '';
+
+  function groupChecks(container, groups, selected) {
+    container.replaceChildren(...groups.map((g) => h('label', { class: 'check' },
+      h('input', { type: 'checkbox', value: g.id, checked: selected.includes(g.id) }), g.name)));
+  }
+  function checkedIds(container) {
+    return $$('input:checked', container).map((i) => Number(i.value));
+  }
+
+  function setPreview() {
+    const p = $('#logo-preview');
+    p.replaceChildren(tileIcon ? h('img', { src: tileIcon, alt: '' }) : 'kein Logo');
+  }
+
+  function updateShareUI() {
+    const f = $('#form-tile');
+    const shared = f.shared.checked;
+    $('#vis-box').hidden = !shared;
+    $('#tile-groups').hidden = f.visibility.value !== 'groups';
+  }
+
+  function openTileEditor(t, shared = false) {
+    const f = $('#form-tile');
+    const u = state.data.user;
+    editingTile = t;
+    f.reset();
+    showErr(f, '');
+    $('#icon-results').replaceChildren();
+    $('#icon-msg').textContent = '';
+    $('#icon-q').value = '';
+    $('#tile-dlg-title').textContent = t ? 'Kachel bearbeiten' : 'Neue Kachel';
+    $('#tile-delete').hidden = !t;
+    f.title.value = t ? t.title : '';
+    f.category.value = t ? t.category : '';
+    f.description.value = t ? t.description : '';
+    f.internal_url.value = t ? t.internal_url : '';
+    f.external_url.value = t ? t.external_url : '';
+    f.preferred.value = t ? t.preferred : 'external';
+    f.color.value = (t && t.color) || '#1d4f91';
+    f.sort.value = t ? t.sort : 0;
+    f.new_tab.checked = t ? t.new_tab : true;
+    tileIcon = t ? t.icon : '';
+    setPreview();
+    const isShared = t ? t.owner_id === null : shared;
+    $('#share-field').hidden = !u.is_admin;
+    f.shared.checked = isShared;
+    f.shared.disabled = !!t; // ownership does not change after creation
+    f.visibility.value = t ? t.visibility : 'public';
+    groupChecks($('#tile-groups'), state.data.groups || [], t ? t.groups : []);
+    updateShareUI();
+    $('#dlg-tile').showModal();
+    f.title.focus();
+  }
+  $('#tile-shared').addEventListener('change', updateShareUI);
+  $('#form-tile').visibility.addEventListener('change', updateShareUI);
+
+  $('#form-tile').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const f = e.target;
+    const body = {
+      title: f.title.value, category: f.category.value, description: f.description.value,
+      internal_url: f.internal_url.value, external_url: f.external_url.value,
+      preferred: f.preferred.value, icon: tileIcon, color: f.color.value === '#1d4f91' ? '' : f.color.value,
+      sort: Number(f.sort.value) || 0, new_tab: f.new_tab.checked,
+      shared: f.shared.checked, visibility: f.visibility.value, groups: checkedIds($('#tile-groups')),
+    };
+    try {
+      if (editingTile) await api('PUT', `/api/tiles/${editingTile.id}`, body);
+      else await api('POST', '/api/tiles', body);
+      $('#dlg-tile').close();
+      await load();
+      if (state.view === 'admin') loadAdmin();
+      toast('Gespeichert.');
+    } catch (err) { showErr(f, err.message); }
+  });
+
+  $('#tile-delete').addEventListener('click', async () => {
+    if (!editingTile) return;
+    const f = $('#form-tile');
+    const btn = $('#tile-delete');
+    if (btn.dataset.confirm !== '1') {
+      btn.dataset.confirm = '1';
+      btn.textContent = 'Wirklich löschen?';
+      setTimeout(() => { btn.dataset.confirm = ''; btn.textContent = 'Löschen'; }, 4000);
+      return;
+    }
+    btn.dataset.confirm = '';
+    btn.textContent = 'Löschen';
+    try {
+      await api('DELETE', `/api/tiles/${editingTile.id}`);
+      $('#dlg-tile').close();
+      await load();
+      if (state.view === 'admin') loadAdmin();
+      toast('Kachel gelöscht.');
+    } catch (err) { showErr(f, err.message); }
+  });
+
+  // icon search
+  let iconTimer = null;
+  $('#icon-q').addEventListener('input', (e) => {
+    clearTimeout(iconTimer);
+    const q = e.target.value.trim();
+    iconTimer = setTimeout(() => searchIcons(q), 300);
+  });
+  $('#icon-q').addEventListener('keydown', (e) => { if (e.key === 'Enter') e.preventDefault(); });
+
+  async function searchIcons(q) {
+    const box = $('#icon-results');
+    if (q.length < 2) { box.replaceChildren(); return; }
+    $('#icon-msg').textContent = 'Suche…';
+    try {
+      const hits = await api('GET', `/api/icons/search?q=${encodeURIComponent(q)}`);
+      $('#icon-msg').textContent = hits.length ? 'Logo anklicken zum Übernehmen.' : 'Nichts gefunden.';
+      box.replaceChildren(...hits.map((hit) => h('button', {
+        type: 'button', title: hit.name,
+        onclick: () => pickIcon({ name: hit.file }),
+      }, h('img', { src: hit.preview, alt: '', loading: 'lazy' }), h('span', {}, hit.name))));
+    } catch (err) { $('#icon-msg').textContent = err.message; }
+  }
+
+  async function pickIcon(body) {
+    $('#icon-msg').textContent = 'Lade Logo…';
+    try {
+      const res = await api('POST', '/api/icons/fetch', body);
+      tileIcon = res.icon;
+      setPreview();
+      $('#icon-msg').textContent = 'Logo übernommen.';
+    } catch (err) { $('#icon-msg').textContent = err.message; }
+  }
+
+  $('#icon-favicon').addEventListener('click', () => {
+    const f = $('#form-tile');
+    const site = (isInternal() && f.internal_url.value) || f.external_url.value || f.internal_url.value;
+    if (!site) { $('#icon-msg').textContent = 'Erst eine Adresse eintragen.'; return; }
+    pickIcon({ site: site.includes('://') ? site : 'http://' + site });
+  });
+  $('#icon-clear').addEventListener('click', () => { tileIcon = ''; setPreview(); });
+  $('#icon-file').addEventListener('change', async (e) => {
+    const file = e.target.files[0];
+    if (!file) return;
+    const fd = new FormData();
+    fd.append('file', file);
+    $('#icon-msg').textContent = 'Lade hoch…';
+    try {
+      const res = await api('POST', '/api/icons/upload', fd);
+      tileIcon = res.icon;
+      setPreview();
+      $('#icon-msg').textContent = 'Logo hochgeladen.';
+    } catch (err) { $('#icon-msg').textContent = err.message; }
+    e.target.value = '';
+  });
+
+  // ---------- admin ----------
+  $$('.tabs button').forEach((b) => b.addEventListener('click', () => {
+    $$('.tabs button').forEach((x) => x.classList.toggle('active', x === b));
+    $$('.tab').forEach((t) => { t.hidden = t.id !== 'tab-' + b.dataset.tab; });
+  }));
+
+  async function loadAdmin() {
+    try {
+      const [users, tiles] = await Promise.all([api('GET', '/api/admin/users'), api('GET', '/api/admin/tiles')]);
+      state.users = users;
+      state.adminTiles = tiles;
+      const fresh = await api('GET', '/api/state');
+      state.data.groups = fresh.groups;
+      renderAdmin();
+    } catch (err) { toast(err.message); }
+  }
+
+  function groupName(id) {
+    const g = (state.data.groups || []).find((x) => x.id === id);
+    return g ? g.name : '?';
+  }
+
+  function renderAdmin() {
+    $('#user-rows').replaceChildren(...state.users.map((u) => h('tr', {},
+      h('td', {}, h('strong', {}, u.username), u.disabled ? h('span', { class: 'pill warn' }, 'gesperrt') : null),
+      h('td', {}, u.display_name || '', u.email ? h('div', { class: 'hint' }, u.email) : null),
+      h('td', {}, u.source === 'oidc' ? 'SSO' : 'lokal'),
+      h('td', {}, (u.group_names || []).map((n) => h('span', { class: 'pill' }, n))),
+      h('td', {}, u.is_admin ? 'Admin' : 'Benutzer'),
+      h('td', { class: 'r' }, h('button', { class: 'btn small', type: 'button', onclick: () => openUserEditor(u) }, 'Bearbeiten')))));
+
+    $('#group-rows').replaceChildren(...(state.data.groups || []).map((g) => h('tr', {},
+      h('td', {}, h('strong', {}, g.name)),
+      h('td', {}, g.description),
+      h('td', { class: 'r' }, h('button', { class: 'btn small', type: 'button', onclick: () => openGroupEditor(g) }, 'Bearbeiten')))));
+
+    const vis = { public: 'Alle', users: 'Angemeldete' };
+    $('#shared-rows').replaceChildren(...state.adminTiles.map((t) => h('tr', {},
+      h('td', {}, t.icon ? h('img', { class: 'mini-logo', src: t.icon, alt: '' }) : null, h('strong', {}, t.title)),
+      h('td', {}, t.category),
+      h('td', {}, t.visibility === 'groups'
+        ? (t.groups.length ? t.groups.map((id) => h('span', { class: 'pill' }, groupName(id))) : h('span', { class: 'pill warn' }, 'keine Gruppe'))
+        : vis[t.visibility]),
+      h('td', {}, [t.internal_url ? 'intern' : null, t.external_url ? 'extern' : null].filter(Boolean).join(' + ')),
+      h('td', { class: 'r' }, h('button', { class: 'btn small', type: 'button', onclick: () => openTileEditor(t) }, 'Bearbeiten')))));
+  }
+
+  let editingUser = null;
+  function openUserEditor(u) {
+    const f = $('#form-user');
+    editingUser = u;
+    f.reset();
+    showErr(f, '');
+    $('#user-dlg-title').textContent = u ? 'Benutzer bearbeiten' : 'Neuer Benutzer';
+    f.username.value = u ? u.username : '';
+    f.username.disabled = !!u;
+    f.display_name.value = u ? u.display_name : '';
+    f.email.value = u ? u.email : '';
+    f.is_admin.checked = u ? u.is_admin : false;
+    f.disabled.checked = u ? u.disabled : false;
+    f.password.required = !u;
+    $('#user-pw-label').textContent = u ? 'Neues Passwort (leer = unverändert)' : 'Passwort';
+    $('#user-delete').hidden = !u || u.id === state.data.user.id;
+    groupChecks($('#user-groups'), state.data.groups || [], u ? u.groups : []);
+    $('#dlg-user').showModal();
+  }
+  $('#form-user').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const f = e.target;
+    const body = {
+      username: f.username.value, display_name: f.display_name.value, email: f.email.value,
+      password: f.password.value, is_admin: f.is_admin.checked, disabled: f.disabled.checked,
+      groups: checkedIds($('#user-groups')),
+    };
+    try {
+      if (editingUser) await api('PUT', `/api/admin/users/${editingUser.id}`, body);
+      else await api('POST', '/api/admin/users', body);
+      $('#dlg-user').close();
+      await loadAdmin();
+      await load();
+      toast('Gespeichert.');
+    } catch (err) { showErr(f, err.message); }
+  });
+  confirmButton('#user-delete', async () => {
+    await api('DELETE', `/api/admin/users/${editingUser.id}`);
+    $('#dlg-user').close();
+    await loadAdmin();
+    toast('Benutzer gelöscht.');
+  }, '#form-user');
+
+  let editingGroup = null;
+  function openGroupEditor(g) {
+    const f = $('#form-group');
+    editingGroup = g;
+    f.reset();
+    showErr(f, '');
+    f.name.value = g ? g.name : '';
+    f.description.value = g ? g.description : '';
+    $('#group-delete').hidden = !g;
+    $('#dlg-group').showModal();
+  }
+  $('#form-group').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const f = e.target;
+    const body = { name: f.name.value, description: f.description.value };
+    try {
+      if (editingGroup) await api('PUT', `/api/admin/groups/${editingGroup.id}`, body);
+      else await api('POST', '/api/admin/groups', body);
+      $('#dlg-group').close();
+      await loadAdmin();
+      toast('Gespeichert.');
+    } catch (err) { showErr(f, err.message); }
+  });
+  confirmButton('#group-delete', async () => {
+    await api('DELETE', `/api/admin/groups/${editingGroup.id}`);
+    $('#dlg-group').close();
+    await loadAdmin();
+    toast('Gruppe gelöscht.');
+  }, '#form-group');
+
+  // Two-step delete without a browser confirm() dialog.
+  function confirmButton(sel, action, formSel) {
+    const btn = $(sel);
+    btn.addEventListener('click', async () => {
+      if (btn.dataset.confirm !== '1') {
+        btn.dataset.confirm = '1';
+        btn.textContent = 'Wirklich löschen?';
+        setTimeout(() => { btn.dataset.confirm = ''; btn.textContent = 'Löschen'; }, 4000);
+        return;
+      }
+      btn.dataset.confirm = '';
+      btn.textContent = 'Löschen';
+      try { await action(); } catch (err) { showErr($(formSel), err.message); }
+    });
+  }
+
+  // ---------- start ----------
+  const params = new URLSearchParams(location.search);
+  if (params.get('error')) {
+    toast(params.get('error') === 'disabled' ? 'Dein Konto ist gesperrt.' : 'SSO-Anmeldung fehlgeschlagen. Details stehen im Container-Log.', 6000);
+    history.replaceState(null, '', '/');
+  }
+  load().catch((err) => toast(err.message));
+  // Re-check the network when the page comes back (e.g. phone left Wi-Fi).
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible' && !$('dialog[open]')) load().catch(() => {});
+  });
+})();

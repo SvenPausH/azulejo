@@ -1,0 +1,216 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#1d4f91">
+<title>Azulejo</title>
+<link rel="icon" href="/logo.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/logo.svg">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="stylesheet" href="/style.css">
+<script src="/app.js" defer></script>
+</head>
+<body>
+<header class="topbar">
+  <a class="brand" href="/" aria-label="Startseite">
+    <img src="/logo.svg" alt="" width="32" height="32">
+    <span id="site-title">Azulejo</span>
+  </a>
+  <div class="search">
+    <input id="search" type="search" placeholder="Suchen…" autocomplete="off" aria-label="Kacheln durchsuchen">
+  </div>
+  <button id="net-badge" class="net-badge" type="button" title="Netzwerk"></button>
+  <div class="user-area">
+    <button id="login-btn" class="btn primary" type="button" hidden>Anmelden</button>
+    <div id="user-menu" class="menu" hidden>
+      <button id="user-btn" class="btn ghost avatar-btn" type="button" aria-haspopup="true" aria-expanded="false">
+        <span class="avatar" id="user-avatar"></span><span id="user-name" class="user-name"></span>
+      </button>
+      <div class="menu-list" id="user-menu-list" hidden>
+        <button type="button" data-action="add-tile">＋ Kachel hinzufügen</button>
+        <button type="button" data-action="edit-mode">✎ Bearbeiten</button>
+        <button type="button" data-action="admin" class="admin-only">⚙ Verwaltung</button>
+        <button type="button" data-action="password" id="pw-menu">🔑 Passwort ändern</button>
+        <hr>
+        <button type="button" data-action="logout">⎋ Abmelden</button>
+      </div>
+    </div>
+  </div>
+</header>
+
+<div id="edit-bar" class="edit-bar" hidden>
+  <span>Bearbeitungsmodus: Kacheln anklicken zum Ändern, ziehen zum Sortieren.</span>
+  <button class="btn" type="button" data-action="add-tile">＋ Kachel</button>
+  <button class="btn primary" type="button" data-action="edit-done">Fertig</button>
+</div>
+
+<main id="main">
+  <div id="tiles"></div>
+  <p id="empty" class="empty" hidden></p>
+</main>
+
+<section id="admin" class="admin" hidden>
+  <div class="admin-head">
+    <h1>Verwaltung</h1>
+    <button class="btn" type="button" data-action="admin-close">← Zurück zu den Kacheln</button>
+  </div>
+  <nav class="tabs" role="tablist">
+    <button type="button" role="tab" data-tab="users" class="active">Benutzer</button>
+    <button type="button" role="tab" data-tab="groups">Gruppen</button>
+    <button type="button" role="tab" data-tab="shared">Freigegebene Kacheln</button>
+  </nav>
+  <div class="tab" id="tab-users">
+    <div class="tab-actions"><button class="btn primary" type="button" data-action="user-new">＋ Benutzer</button></div>
+    <div class="table-wrap"><table class="list"><thead><tr><th>Benutzer</th><th>Name</th><th>Herkunft</th><th>Gruppen</th><th>Rolle</th><th></th></tr></thead><tbody id="user-rows"></tbody></table></div>
+  </div>
+  <div class="tab" id="tab-groups" hidden>
+    <div class="tab-actions"><button class="btn primary" type="button" data-action="group-new">＋ Gruppe</button></div>
+    <div class="table-wrap"><table class="list"><thead><tr><th>Gruppe</th><th>Beschreibung</th><th></th></tr></thead><tbody id="group-rows"></tbody></table></div>
+  </div>
+  <div class="tab" id="tab-shared" hidden>
+    <div class="tab-actions"><button class="btn primary" type="button" data-action="shared-new">＋ Freigegebene Kachel</button></div>
+    <div class="table-wrap"><table class="list"><thead><tr><th>Kachel</th><th>Kategorie</th><th>Sichtbar für</th><th>Adressen</th><th></th></tr></thead><tbody id="shared-rows"></tbody></table></div>
+  </div>
+</section>
+
+<footer class="foot"><span id="net-detail"></span> · <a href="https://github.com/SvenPausH/azulejo" id="repo-link" target="_blank" rel="noopener">Azulejo</a> <span id="version"></span></footer>
+
+<!-- Login -->
+<dialog id="dlg-login" class="dlg">
+  <form method="dialog" id="form-login">
+    <h2>Anmelden</h2>
+    <a id="sso-btn" class="btn primary block" href="/auth/oidc/start" hidden>Mit SSO anmelden</a>
+    <div id="sso-sep" class="sep" hidden><span>oder</span></div>
+    <label>Benutzername<input name="username" autocomplete="username" required></label>
+    <label>Passwort<input name="password" type="password" autocomplete="current-password" required></label>
+    <p class="err" hidden></p>
+    <div class="actions">
+      <button class="btn" type="button" data-close>Abbrechen</button>
+      <button class="btn primary" type="submit">Anmelden</button>
+    </div>
+  </form>
+</dialog>
+
+<!-- Password -->
+<dialog id="dlg-password" class="dlg">
+  <form method="dialog" id="form-password">
+    <h2>Passwort ändern</h2>
+    <label id="pw-current-label">Aktuelles Passwort<input name="current" type="password" autocomplete="current-password"></label>
+    <label>Neues Passwort<input name="new" type="password" autocomplete="new-password" minlength="8" required></label>
+    <p class="err" hidden></p>
+    <div class="actions">
+      <button class="btn" type="button" data-close>Abbrechen</button>
+      <button class="btn primary" type="submit">Speichern</button>
+    </div>
+  </form>
+</dialog>
+
+<!-- Tile editor -->
+<dialog id="dlg-tile" class="dlg wide">
+  <form method="dialog" id="form-tile">
+    <h2 id="tile-dlg-title">Kachel</h2>
+    <div class="grid2">
+      <label>Name<input name="title" required maxlength="80"></label>
+      <label>Kategorie<input name="category" list="categories" maxlength="60" placeholder="z. B. Medien"></label>
+    </div>
+    <label>Beschreibung<input name="description" maxlength="160" placeholder="optional"></label>
+    <div class="grid2">
+      <label>Interne Adresse<input name="internal_url" inputmode="url" placeholder="http://192.168.1.10:8096"></label>
+      <label>Externe Adresse<input name="external_url" inputmode="url" placeholder="https://jellyfin.example.org"></label>
+    </div>
+    <fieldset class="inline" id="pref-field">
+      <legend>Bevorzugt (im Heimnetz)</legend>
+      <label class="check"><input type="radio" name="preferred" value="internal"> Intern</label>
+      <label class="check"><input type="radio" name="preferred" value="external" checked> Extern</label>
+    </fieldset>
+
+    <fieldset class="logo-field">
+      <legend>Logo</legend>
+      <div class="logo-row">
+        <div class="logo-preview" id="logo-preview"></div>
+        <div class="logo-tools">
+          <input type="search" id="icon-q" placeholder="Logo suchen, z. B. nextcloud" autocomplete="off">
+          <div class="logo-buttons">
+            <label class="btn small">Hochladen<input type="file" id="icon-file" accept="image/*" hidden></label>
+            <button class="btn small" type="button" id="icon-favicon">Von der Seite holen</button>
+            <button class="btn small" type="button" id="icon-clear">Entfernen</button>
+          </div>
+        </div>
+      </div>
+      <div class="icon-results" id="icon-results"></div>
+      <p class="hint" id="icon-msg"></p>
+    </fieldset>
+
+    <div class="grid3">
+      <label>Farbe<input name="color" type="color" value="#1d4f91"></label>
+      <label>Reihenfolge<input name="sort" type="number" step="10" value="0"></label>
+      <label class="check pad"><input type="checkbox" name="new_tab" checked> In neuem Tab öffnen</label>
+    </div>
+
+    <fieldset id="share-field" class="admin-only">
+      <legend>Freigabe</legend>
+      <label class="check"><input type="checkbox" name="shared" id="tile-shared"> Freigegebene Kachel (vom Admin gepflegt)</label>
+      <div id="vis-box">
+        <label>Sichtbar für
+          <select name="visibility">
+            <option value="public">Alle, auch ohne Anmeldung</option>
+            <option value="users">Alle angemeldeten Benutzer</option>
+            <option value="groups">Nur bestimmte Gruppen</option>
+          </select>
+        </label>
+        <div class="group-checks" id="tile-groups"></div>
+      </div>
+    </fieldset>
+
+    <p class="err" hidden></p>
+    <div class="actions">
+      <button class="btn danger" type="button" id="tile-delete" hidden>Löschen</button>
+      <span class="grow"></span>
+      <button class="btn" type="button" data-close>Abbrechen</button>
+      <button class="btn primary" type="submit">Speichern</button>
+    </div>
+  </form>
+</dialog>
+<datalist id="categories"></datalist>
+
+<!-- User editor -->
+<dialog id="dlg-user" class="dlg">
+  <form method="dialog" id="form-user">
+    <h2 id="user-dlg-title">Benutzer</h2>
+    <label>Benutzername<input name="username" required pattern="[A-Za-z0-9._@\-]+" maxlength="64"></label>
+    <label>Anzeigename<input name="display_name" maxlength="80"></label>
+    <label>E-Mail<input name="email" type="email" maxlength="120"></label>
+    <label><span id="user-pw-label">Passwort</span><input name="password" type="password" autocomplete="new-password" minlength="8"></label>
+    <label class="check"><input type="checkbox" name="is_admin"> Administrator</label>
+    <label class="check"><input type="checkbox" name="disabled"> Gesperrt</label>
+    <fieldset><legend>Gruppen</legend><div class="group-checks" id="user-groups"></div></fieldset>
+    <p class="err" hidden></p>
+    <div class="actions">
+      <button class="btn danger" type="button" id="user-delete" hidden>Löschen</button>
+      <span class="grow"></span>
+      <button class="btn" type="button" data-close>Abbrechen</button>
+      <button class="btn primary" type="submit">Speichern</button>
+    </div>
+  </form>
+</dialog>
+
+<!-- Group editor -->
+<dialog id="dlg-group" class="dlg">
+  <form method="dialog" id="form-group">
+    <h2>Gruppe</h2>
+    <label>Name<input name="name" required maxlength="60"></label>
+    <label>Beschreibung<input name="description" maxlength="160"></label>
+    <p class="err" hidden></p>
+    <div class="actions">
+      <button class="btn danger" type="button" id="group-delete" hidden>Löschen</button>
+      <span class="grow"></span>
+      <button class="btn" type="button" data-close>Abbrechen</button>
+      <button class="btn primary" type="submit">Speichern</button>
+    </div>
+  </form>
+</dialog>
+
+<div id="toast" class="toast" role="status" hidden></div>
+</body>
+</html>
