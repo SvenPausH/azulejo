@@ -403,7 +403,6 @@
     const isShared = t ? t.owner_id === null : shared;
     $('#share-field').hidden = !u.is_admin;
     f.shared.checked = isShared;
-    f.shared.disabled = !!t; // ownership does not change after creation
     f.visibility.value = t ? t.visibility : 'public';
     groupChecks($('#tile-groups'), state.data.groups || [], t ? t.groups : []);
     updateShareUI();

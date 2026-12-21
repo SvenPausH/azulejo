@@ -230,7 +230,20 @@ func (a *App) handleTileUpdate(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 400, err.Error())
 		return
 	}
+	// Admins may turn a personal tile into a shared one and back. Taking a
+	// shared tile back makes it the admin's own personal tile.
+	var owner any
 	if old.OwnerID != nil {
+		owner = *old.OwnerID
+	}
+	if u.IsAdmin {
+		if in.Shared {
+			owner = nil
+		} else if old.OwnerID == nil {
+			owner = u.ID
+		}
+	}
+	if owner != nil {
 		t.Visibility, t.Groups = "users", []int64{}
 	}
 	tx, err := a.db.Begin()
@@ -239,8 +252,8 @@ func (a *App) handleTileUpdate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer tx.Rollback()
-	_, err = tx.Exec(`UPDATE tiles SET title=?, description=?, category=?, internal_url=?, external_url=?, preferred=?, icon=?, color=?, visibility=?, new_tab=?, sort=? WHERE id=?`,
-		t.Title, t.Description, t.Category, t.InternalURL, t.ExternalURL, t.Preferred, t.Icon, t.Color, t.Visibility, t.NewTab, t.Sort, id)
+	_, err = tx.Exec(`UPDATE tiles SET title=?, description=?, category=?, internal_url=?, external_url=?, preferred=?, icon=?, color=?, owner_id=?, visibility=?, new_tab=?, sort=? WHERE id=?`,
+		t.Title, t.Description, t.Category, t.InternalURL, t.ExternalURL, t.Preferred, t.Icon, t.Color, owner, t.Visibility, t.NewTab, t.Sort, id)
 	if err != nil {
 		writeErr(w, 500, err.Error())
 		return
