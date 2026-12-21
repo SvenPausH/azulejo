@@ -10,6 +10,7 @@ One Docker container, no separate web server, no database server.
 - **Tiles** with logo, name, description, category and accent color. Responsive grid for desktop and phone. Light and dark mode: follows the system or can be switched with the button in the header (saved in the browser).
 - **Shared tiles** maintained by admins, visible to everyone, to all logged-in users, or only to selected **groups**.
 - **Personal tiles**: every logged-in user can add their own.
+- **Favorites**: logged-in users star tiles; favorites appear at the top in their own order (drag or ◀ ▶ in edit mode).
 - **Internal and external address per tile.** Azulejo detects whether you are at home or outside:
   - at home it opens the preferred address, the other one stays one click away;
   - from outside the internal link is shown as inactive, a tile with only an internal address is greyed out;
@@ -36,6 +37,20 @@ volumes:
 `docker compose up -d`, open `http://<host>:8080` and log in as `admin`.
 If you do not set `AZULEJO_ADMIN_PASSWORD`, a random password is printed once to the container log (`docker logs azulejo`).
 
+### Forgot the admin password?
+
+Either run, while the container is up:
+
+```sh
+docker exec azulejo /azulejo -reset-admin
+```
+
+It prints a new random password for `AZULEJO_ADMIN_USER` (set `AZULEJO_RESET_PASSWORD` in the exec to choose one: `docker exec -e AZULEJO_RESET_PASSWORD=... azulejo /azulejo -reset-admin`).
+
+Or set `AZULEJO_RESET_ADMIN=true` and restart: the admin gets `AZULEJO_ADMIN_PASSWORD` (or a random one, printed to the log). **Remove the variable afterwards**, otherwise every restart resets the password again.
+
+Both ways make the account an unlocked local admin again (it is re-created if it was deleted) and log out its sessions. Nothing else is changed.
+
 The container runs as user `65532`. With a bind mount instead of a named volume, run `chown -R 65532:65532 ./data` first.
 
 ## Configuration
@@ -46,6 +61,7 @@ The container runs as user `65532`. With a bind mount instead of a named volume,
 | `AZULEJO_BASE_URL` | | Public URL, e.g. `https://portal.example.org`. Needed for SSO. |
 | `AZULEJO_ADMIN_USER` | `admin` | Initial admin, created only when the database is empty |
 | `AZULEJO_ADMIN_PASSWORD` | random | Password of the initial admin |
+| `AZULEJO_RESET_ADMIN` | `false` | `true` resets the initial admin on every start, see above |
 | `AZULEJO_SESSION_DAYS` | `30` | Login lifetime |
 | `AZULEJO_INTERNAL_NETWORKS` | private ranges | Client networks that count as "home" (comma separated CIDRs) |
 | `AZULEJO_TRUSTED_PROXIES` | private ranges | Peers allowed to set `X-Forwarded-For` / `X-Forwarded-Proto` |

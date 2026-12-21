@@ -56,6 +56,12 @@ CREATE TABLE IF NOT EXISTS sessions (
 	user_id    INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
 	expires_at INTEGER NOT NULL
 );
+CREATE TABLE IF NOT EXISTS favorites (
+	user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+	tile_id INTEGER NOT NULL REFERENCES tiles(id) ON DELETE CASCADE,
+	sort    INTEGER NOT NULL DEFAULT 0,
+	PRIMARY KEY (user_id, tile_id)
+);
 CREATE TABLE IF NOT EXISTS settings (
 	key   TEXT PRIMARY KEY,
 	value TEXT NOT NULL
@@ -309,4 +315,22 @@ func (a *App) setTileGroups(tx *sql.Tx, tileID int64, groups []int64) error {
 		}
 	}
 	return nil
+}
+
+// favorites returns the user's favorite tile ids in their chosen order.
+func (a *App) favorites(userID int64) ([]int64, error) {
+	rows, err := a.db.Query(`SELECT tile_id FROM favorites WHERE user_id = ? ORDER BY sort, rowid`, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	ids := []int64{}
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		ids = append(ids, id)
+	}
+	return ids, rows.Err()
 }

@@ -191,6 +191,23 @@ a.tile:hover, .tile.editable:hover { transform: translateY(-2px); border-color: 
   width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center; z-index: 3;
 }
 .tile.dragging { opacity: .4; }
+.tile.sortable { cursor: grab; }
+.tile .star {
+  position: absolute; top: 6px; left: 6px; z-index: 3; width: 28px; height: 28px; border-radius: 50%;
+  border: 0; background: transparent; color: var(--muted); font-size: 18px; line-height: 1; cursor: pointer;
+  opacity: 0; transition: opacity .12s ease;
+}
+.tile:hover .star, .tile .star:focus-visible, .tile .star.on { opacity: 1; }
+.tile .star.on { color: #e0a800; }
+.tile .star:hover { color: #e0a800; background: var(--bg); }
+@media (hover: none) { .tile .star { opacity: .7; } .tile .star.on { opacity: 1; } }
+.section.fav > h2 { color: #b98a00; }
+.fav-move { display: flex; gap: 6px; margin-top: auto; z-index: 3; position: relative; }
+.fav-move button {
+  border: 1px solid var(--line); background: var(--bg); color: var(--text); border-radius: 8px;
+  width: 34px; height: 28px; cursor: pointer; font-size: 12px;
+}
+.fav-move button:disabled { opacity: .35; cursor: default; }
 .tile.drop-target { outline: 2px dashed var(--blue-2); outline-offset: 3px; }
 .empty { text-align: center; color: var(--muted); padding: 60px 20px; }
 

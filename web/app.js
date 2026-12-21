@@ -129,13 +129,39 @@
     return h('div', { class: cls + ' letter' }, letter);
   }
 
-  function tileEl(t) {
+  function isFav(t) { return (state.data.favorites || []).includes(t.id); }
+
+  async function toggleFav(t) {
+    try {
+      await api(isFav(t) ? 'DELETE' : 'POST', `/api/favorites/${t.id}`);
+      await load();
+    } catch (err) { toast(err.message); }
+  }
+
+  async function saveFavOrder(ids) {
+    try {
+      await api('PUT', '/api/favorites', ids);
+      await load();
+    } catch (err) { toast(err.message); }
+  }
+
+  async function moveFav(t, step) {
+    const ids = [...state.data.favorites];
+    const i = ids.indexOf(t.id), j = i + step;
+    if (i < 0 || j < 0 || j >= ids.length) return;
+    [ids[i], ids[j]] = [ids[j], ids[i]];
+    await saveFavOrder(ids);
+  }
+
+  // inFav: the tile is drawn in the favorites section at the top.
+  function tileEl(t, inFav = false) {
     const li = linkInfo(t);
     const editable = state.editMode && canEdit(t);
+    const sortable = state.editMode && (inFav || editable);
     const target = t.new_tab ? '_blank' : null;
     const rel = t.new_tab ? 'noopener noreferrer' : null;
     const el = h('div', {
-      class: 'tile' + (li.unavailable && !state.editMode ? ' unavailable' : '') + (editable ? ' editable' : ''),
+      class: 'tile' + (li.unavailable && !state.editMode ? ' unavailable' : '') + (editable ? ' editable' : '') + (sortable ? ' sortable' : ''),
       style: t.color ? { '--accent': t.color } : null,
       dataset: { id: t.id },
     });
@@ -143,10 +169,22 @@
       el.append(h('span', { class: 'edit-mark', 'aria-hidden': 'true' }, '✎'));
       el.append(h('button', { class: 'stretch', type: 'button', style: { background: 'none', border: 0, cursor: 'pointer' },
         'aria-label': `${t.title} bearbeiten`, onclick: () => openTileEditor(t) }));
-      el.draggable = true;
-      wireDrag(el);
     } else if (!li.unavailable && !state.editMode) {
       el.append(h('a', { class: 'stretch', href: li.url, target, rel, 'aria-label': t.title }));
+    }
+    if (sortable) {
+      el.draggable = true;
+      wireDrag(el);
+    }
+    if (state.data.user && !state.editMode) {
+      const fav = isFav(t);
+      el.append(h('button', {
+        class: 'star' + (fav ? ' on' : ''), type: 'button',
+        title: fav ? 'Aus Favoriten entfernen' : 'Zu Favoriten hinzufügen',
+        'aria-label': fav ? `${t.title} aus Favoriten entfernen` : `${t.title} zu Favoriten hinzufügen`,
+        'aria-pressed': String(fav),
+        onclick: (e) => { e.preventDefault(); toggleFav(t); },
+      }, fav ? '★' : '☆'));
     }
     if (t.owner_id !== null) el.append(h('span', { class: 'badge' }, 'Meine'));
     el.append(logoEl(t));
@@ -164,6 +202,13 @@
         chip('internal', 'Intern', t.internal_url, li.internalOff),
         chip('external', 'Extern', t.external_url, false)));
     }
+    if (inFav && state.editMode) {
+      const ids = state.data.favorites;
+      const i = ids.indexOf(t.id);
+      el.append(h('div', { class: 'fav-move' },
+        h('button', { type: 'button', title: 'Nach vorne', 'aria-label': `${t.title} nach vorne`, disabled: i === 0, onclick: () => moveFav(t, -1) }, '◀'),
+        h('button', { type: 'button', title: 'Nach hinten', 'aria-label': `${t.title} nach hinten`, disabled: i === ids.length - 1, onclick: () => moveFav(t, 1) }, '▶')));
+    }
     return el;
   }
 
@@ -178,6 +223,13 @@
     root.replaceChildren();
     const q = $('#search').value.trim().toLowerCase();
     const tiles = state.data.tiles.filter((t) => matches(t, q));
+    const byId = new Map(tiles.map((t) => [t.id, t]));
+    const favs = (state.data.favorites || []).map((id) => byId.get(id)).filter(Boolean);
+    if (favs.length) {
+      root.append(h('section', { class: 'section fav' },
+        h('h2', {}, '★ Favoriten'),
+        h('div', { class: 'grid' }, favs.map((t) => tileEl(t, true)))));
+    }
     const sections = new Map();
     for (const t of tiles) {
       const name = t.category || (t.owner_id !== null ? 'Meine Kacheln' : 'Anwendungen');
@@ -187,7 +239,7 @@
     for (const [name, list] of sections) {
       root.append(h('section', { class: 'section' },
         h('h2', {}, name),
-        h('div', { class: 'grid' }, list.map(tileEl))));
+        h('div', { class: 'grid' }, list.map((t) => tileEl(t)))));
     }
     const empty = $('#empty');
     empty.hidden = tiles.length > 0;
@@ -267,8 +319,12 @@
       if (!dragEl || dragEl === el || dragEl.parentNode !== el.parentNode) return;
       const kids = [...el.parentNode.children];
       if (kids.indexOf(dragEl) < kids.indexOf(el)) el.after(dragEl); else el.before(dragEl);
+      if (el.closest('.section.fav')) {
+        await saveFavOrder($$('#tiles .section.fav .tile').map((x) => Number(x.dataset.id)));
+        return;
+      }
       // Save the order of all editable tiles as they appear now.
-      const ids = $$('#tiles .tile.editable').map((x) => Number(x.dataset.id));
+      const ids = $$('#tiles .section:not(.fav) .tile.editable').map((x) => Number(x.dataset.id));
       try {
         await api('POST', '/api/tiles/order', ids);
         await load();

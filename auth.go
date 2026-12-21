@@ -72,6 +72,42 @@ func (a *App) seedAdmin() error {
 	return nil
 }
 
+// resetAdmin restores access for the initial admin: sets a new password,
+// makes the account a local admin again and unlocks it. The account is
+// created if it no longer exists. Returns the password that was set.
+func (a *App) resetAdmin(password string) (string, error) {
+	if password == "" {
+		password = randomToken(12)
+	}
+	if len(password) < 8 {
+		return "", errors.New("password must have at least 8 characters")
+	}
+	hash, err := hashPassword(password)
+	if err != nil {
+		return "", err
+	}
+	tx, err := a.db.Begin()
+	if err != nil {
+		return "", err
+	}
+	defer tx.Rollback()
+	res, err := tx.Exec(`UPDATE users SET password_hash = ?, is_admin = 1, disabled = 0 WHERE username = ?`, hash, a.cfg.AdminUser)
+	if err != nil {
+		return "", err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		if _, err := tx.Exec(`INSERT INTO users (username, display_name, password_hash, is_admin, source) VALUES (?, 'Administrator', ?, 1, 'local')`,
+			a.cfg.AdminUser, hash); err != nil {
+			return "", err
+		}
+	}
+	// Log out all sessions of this account.
+	if _, err := tx.Exec(`DELETE FROM sessions WHERE user_id = (SELECT id FROM users WHERE username = ?)`, a.cfg.AdminUser); err != nil {
+		return "", err
+	}
+	return password, tx.Commit()
+}
+
 func (a *App) createSession(w http.ResponseWriter, r *http.Request, userID int64) error {
 	tok := randomToken(32)
 	exp := time.Now().Add(a.cfg.SessionTTL)

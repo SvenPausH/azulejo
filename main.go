@@ -32,10 +32,24 @@ type App struct {
 
 func main() {
 	healthcheck := flag.Bool("healthcheck", false, "check if the server answers and exit")
+	resetAdminFlag := flag.Bool("reset-admin", false, "reset the initial admin's password and exit (docker exec azulejo /azulejo -reset-admin)")
 	flag.Parse()
 	cfg := loadConfig()
 	if *healthcheck {
 		os.Exit(runHealthcheck(cfg))
+	}
+	if *resetAdminFlag {
+		db, err := openDB(cfg.DataDir)
+		if err != nil {
+			log.Fatalf("database: %v", err)
+		}
+		pass, err := (&App{cfg: cfg, db: db}).resetAdmin(os.Getenv("AZULEJO_RESET_PASSWORD"))
+		db.Close()
+		if err != nil {
+			log.Fatalf("reset admin: %v", err)
+		}
+		fmt.Printf("Admin %q reset. New password: %s\n", cfg.AdminUser, pass)
+		return
 	}
 
 	log.Printf("Azulejo %s starting", version)
@@ -49,6 +63,20 @@ func main() {
 	a := &App{cfg: cfg, db: db, sso: &SSO{cfg: &cfg.OIDC}, icons: &iconIndex{}, limiter: &loginLimiter{}}
 	if err := a.seedAdmin(); err != nil {
 		log.Fatalf("seed admin: %v", err)
+	}
+	if envBool("AZULEJO_RESET_ADMIN", false) {
+		pass, err := a.resetAdmin(cfg.AdminPass)
+		if err != nil {
+			log.Fatalf("reset admin: %v", err)
+		}
+		log.Printf("==============================================================")
+		if cfg.AdminPass == "" {
+			log.Printf(" AZULEJO_RESET_ADMIN: admin %q reset, password %q", cfg.AdminUser, pass)
+		} else {
+			log.Printf(" AZULEJO_RESET_ADMIN: admin %q reset to AZULEJO_ADMIN_PASSWORD", cfg.AdminUser)
+		}
+		log.Printf(" Remove AZULEJO_RESET_ADMIN now, otherwise every restart resets it again.")
+		log.Printf("==============================================================")
 	}
 	go a.cleanupSessions()
 	if cfg.OIDC.Enabled {
@@ -102,6 +130,10 @@ func (a *App) routes() http.Handler {
 	mux.HandleFunc("PUT /api/tiles/{id}", requireUser(a.handleTileUpdate))
 	mux.HandleFunc("DELETE /api/tiles/{id}", requireUser(a.handleTileDelete))
 	mux.HandleFunc("POST /api/tiles/order", requireUser(a.handleTileOrder))
+
+	mux.HandleFunc("PUT /api/favorites", requireUser(a.handleFavoriteOrder))
+	mux.HandleFunc("POST /api/favorites/{id}", requireUser(a.handleFavoriteAdd))
+	mux.HandleFunc("DELETE /api/favorites/{id}", requireUser(a.handleFavoriteRemove))
 
 	mux.HandleFunc("POST /api/icons/upload", requireUser(a.handleIconUpload))
 	mux.HandleFunc("POST /api/icons/fetch", requireUser(a.handleIconFetch))

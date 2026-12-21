@@ -85,6 +85,23 @@ func (a *App) handleState(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		resp["groups"] = groups
+		// Only favorites the user can still see.
+		visible := map[int64]bool{}
+		for _, t := range tiles {
+			visible[t.ID] = true
+		}
+		favs, err := a.favorites(u.ID)
+		if err != nil {
+			writeErr(w, 500, err.Error())
+			return
+		}
+		shown := []int64{}
+		for _, id := range favs {
+			if visible[id] {
+				shown = append(shown, id)
+			}
+		}
+		resp["favorites"] = shown
 	}
 	writeJSON(w, resp)
 }
@@ -533,4 +550,68 @@ func (a *App) handleAllTiles(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, tiles)
+}
+
+// ---------- favorites ----------
+
+func (a *App) handleFavoriteAdd(w http.ResponseWriter, r *http.Request) {
+	u := currentUser(r)
+	id, ok := pathID(r)
+	if !ok {
+		writeErr(w, 400, "Ungültige ID.")
+		return
+	}
+	tiles, err := a.visibleTiles(u)
+	if err != nil {
+		writeErr(w, 500, err.Error())
+		return
+	}
+	found := false
+	for _, t := range tiles {
+		found = found || t.ID == id
+	}
+	if !found {
+		writeErr(w, 404, "Kachel nicht gefunden.")
+		return
+	}
+	_, err = a.db.Exec(`INSERT OR IGNORE INTO favorites (user_id, tile_id, sort)
+		VALUES (?, ?, (SELECT COALESCE(MAX(sort), 0) + 10 FROM favorites WHERE user_id = ?))`, u.ID, id, u.ID)
+	if err != nil {
+		writeErr(w, 500, err.Error())
+		return
+	}
+	writeJSON(w, map[string]any{"ok": true})
+}
+
+func (a *App) handleFavoriteRemove(w http.ResponseWriter, r *http.Request) {
+	id, ok := pathID(r)
+	if !ok {
+		writeErr(w, 400, "Ungültige ID.")
+		return
+	}
+	a.db.Exec(`DELETE FROM favorites WHERE user_id = ? AND tile_id = ?`, currentUser(r).ID, id)
+	writeJSON(w, map[string]any{"ok": true})
+}
+
+// handleFavoriteOrder saves the order of the user's favorites (ids, first = top).
+func (a *App) handleFavoriteOrder(w http.ResponseWriter, r *http.Request) {
+	u := currentUser(r)
+	var ids []int64
+	if !readJSON(w, r, &ids) {
+		return
+	}
+	tx, err := a.db.Begin()
+	if err != nil {
+		writeErr(w, 500, err.Error())
+		return
+	}
+	defer tx.Rollback()
+	for i, id := range ids {
+		tx.Exec(`UPDATE favorites SET sort = ? WHERE user_id = ? AND tile_id = ?`, i*10, u.ID, id)
+	}
+	if err := tx.Commit(); err != nil {
+		writeErr(w, 500, err.Error())
+		return
+	}
+	writeJSON(w, map[string]any{"ok": true})
 }
