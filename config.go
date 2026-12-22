@@ -47,6 +47,7 @@ type OIDCConfig struct {
 	AutoCreate    bool
 	LinkEmail     bool // link existing accounts by email on first SSO login
 	LinkUsername  bool // same, by user name
+	Gravatar      bool // load profile pictures from gravatar.com
 }
 
 func env(key, def string) string {
@@ -161,6 +162,7 @@ func loadConfig() *Config {
 	o.AutoCreate = envBool("OIDC_AUTO_CREATE", true)
 	o.LinkEmail = envBool("OIDC_LINK_EMAIL", true)
 	o.LinkUsername = envBool("OIDC_LINK_USERNAME", true)
+	o.Gravatar = envBool("OIDC_GRAVATAR", false)
 	hasEndpoints := o.Issuer != "" || (o.AuthURL != "" && o.TokenURL != "" && o.UserInfoURL != "")
 	o.Enabled = o.ClientID != "" && hasEndpoints
 	if o.ClientID != "" && !hasEndpoints {

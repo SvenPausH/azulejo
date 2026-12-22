@@ -173,6 +173,7 @@ Authentik, Authelia, Keycloak, Zitadel, …: set `OIDC_ISSUER` (discovery URL wi
 | `OIDC_AUTO_CREATE` | `true` | Create unknown users on first SSO login |
 | `OIDC_LINK_EMAIL` | `true` | Link an existing account with the same email address on first SSO login |
 | `OIDC_LINK_USERNAME` | `true` | Link an existing account with the same user name on first SSO login |
+| `OIDC_GRAVATAR` | `false` | Also load profile pictures from gravatar.com, see [below](#profile-pictures) |
 
 ### How SSO logins find their account
 
@@ -186,6 +187,12 @@ Otherwise a new account is created. If the user name is taken, it gets a number,
 **Security:** whoever can enter someone else's address at the SSO provider can take over that person's Azulejo account, as long as it is not linked yet. If your users can change their own address there and you do not trust all of them, set `OIDC_LINK_EMAIL=false`.
 
 **Two accounts for one person?** Set the same email address in the older account. Then, as an admin, delete the newer SSO account under *Verwaltung → Benutzer*; this also deletes its personal tiles and favorites. The next SSO login is linked to the older account.
+
+### Profile pictures
+
+If the provider sends a `picture` with the login, Azulejo shows it next to your name. Otherwise you see your initials. The picture is copied at every SSO login, so a new one appears after the next login. Only you can load your own picture. PNG, JPEG, WebP and GIF up to 2 MB work.
+
+**EGroupware** sends the photo of the user's contact in the address book. The Azulejo container must be able to reach the EGroupware address in that link. For users without a photo, EGroupware sends a link to gravatar.com instead. Azulejo ignores it by default, because loading it tells an outside service a hash of the user's email address. Set `OIDC_GRAVATAR=true` to use these pictures.
 
 The local admin keeps working when the SSO server is down.
 

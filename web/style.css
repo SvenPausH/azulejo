@@ -145,8 +145,10 @@ a { color: var(--blue); }
 .user-name { max-width: 140px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .avatar {
   width: 28px; height: 28px; border-radius: 50%; display: inline-grid; place-items: center;
-  background: var(--blue); color: var(--on-accent); font-weight: 700; font-size: 13px;
+  background: var(--blue); color: var(--on-accent); font-weight: 700; font-size: 12px;
+  flex: none; overflow: hidden;
 }
+.avatar img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .avatar-btn { display: flex; align-items: center; gap: 8px; }
 .menu-list {
   position: absolute; right: 0; top: calc(100% + 6px); min-width: 220px;

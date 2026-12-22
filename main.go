@@ -125,6 +125,7 @@ func (a *App) routes() http.Handler {
 	mux.HandleFunc("POST /api/login", a.handleLogin)
 	mux.HandleFunc("POST /api/logout", a.handleLogout)
 	mux.HandleFunc("POST /api/password", requireUser(a.handlePassword))
+	mux.HandleFunc("GET /api/avatar/{hash}", requireUser(a.handleAvatar))
 
 	mux.HandleFunc("POST /api/tiles", requireUser(a.handleTileCreate))
 	mux.HandleFunc("PUT /api/tiles/{id}", requireUser(a.handleTileUpdate))

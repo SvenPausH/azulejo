@@ -355,6 +355,22 @@
     $('#categories').replaceChildren(...cats.map((c) => h('option', { value: c })));
   }
 
+  // "Herr Dr. Max Muster" -> "MM"
+  function initials(name) {
+    const words = name.split(/\s+/).filter((w) => /^[\p{L}\p{N}]/u.test(w));
+    const names = words.filter((w) => !/^(herr|frau|mr|mrs|ms|dr|prof|dipl|ing)\.?$/i.test(w) && !/^dipl\.?-/i.test(w));
+    const list = names.length ? names : words;
+    const picked = list.length > 1 ? [list[0], list[list.length - 1]] : list;
+    return picked.map((w) => [...w][0].toUpperCase()).join('') || '?';
+  }
+
+  // Profile picture from SSO, or the initials if there is none or it fails to load.
+  function drawAvatar(el, name, hash) {
+    el.replaceChildren(hash
+      ? h('img', { src: `/api/avatar/${hash}`, alt: '', onerror: () => { el.textContent = initials(name); } })
+      : initials(name));
+  }
+
   function renderUser() {
     const u = state.data.user;
     $('#login-btn').hidden = !!u;
@@ -363,7 +379,7 @@
     if (u) {
       const name = u.display_name || u.username;
       $('#user-name').textContent = name;
-      $('#user-avatar').textContent = name.charAt(0).toUpperCase();
+      drawAvatar($('#user-avatar'), name, u.avatar);
     } else {
       state.editMode = false;
     }

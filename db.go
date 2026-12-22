@@ -62,6 +62,12 @@ CREATE TABLE IF NOT EXISTS favorites (
 	sort    INTEGER NOT NULL DEFAULT 0,
 	PRIMARY KEY (user_id, tile_id)
 );
+CREATE TABLE IF NOT EXISTS avatars (
+	user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+	type    TEXT NOT NULL,
+	hash    TEXT NOT NULL,
+	data    BLOB NOT NULL
+);
 CREATE TABLE IF NOT EXISTS settings (
 	key   TEXT PRIMARY KEY,
 	value TEXT NOT NULL
@@ -95,6 +101,7 @@ type User struct {
 	HasPassword bool     `json:"has_password"`
 	SSOLinked   bool     `json:"sso_linked"`
 	CreatedAt   string   `json:"created_at,omitempty"`
+	Avatar      string   `json:"avatar,omitempty"` // hash of the profile picture, empty if there is none
 }
 
 type Group struct {
@@ -120,12 +127,13 @@ type Tile struct {
 	Groups      []int64 `json:"groups"`
 }
 
-const userCols = `id, username, display_name, email, password_hash, is_admin, source, disabled, created_at, oidc_sub IS NOT NULL`
+const userCols = `id, username, display_name, email, password_hash, is_admin, source, disabled, created_at, oidc_sub IS NOT NULL,
+	COALESCE((SELECT hash FROM avatars WHERE user_id = users.id), '')`
 
 func scanUser(row interface{ Scan(...any) error }) (*User, string, error) {
 	u := &User{}
 	var hash string
-	err := row.Scan(&u.ID, &u.Username, &u.DisplayName, &u.Email, &hash, &u.IsAdmin, &u.Source, &u.Disabled, &u.CreatedAt, &u.SSOLinked)
+	err := row.Scan(&u.ID, &u.Username, &u.DisplayName, &u.Email, &hash, &u.IsAdmin, &u.Source, &u.Disabled, &u.CreatedAt, &u.SSOLinked, &u.Avatar)
 	if err != nil {
 		return nil, "", err
 	}

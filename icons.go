@@ -105,6 +105,10 @@ func downloadLax(ctx context.Context, rawURL string) ([]byte, string, error) {
 	return fetchWith(ctx, iconClient, rawURL)
 }
 
+type httpStatusError int
+
+func (e httpStatusError) Error() string { return fmt.Sprintf("HTTP %d", int(e)) }
+
 func fetchWith(ctx context.Context, client *http.Client, rawURL string) ([]byte, string, error) {
 	u, err := url.Parse(rawURL)
 	if err != nil || (u.Scheme != "http" && u.Scheme != "https") {
@@ -118,7 +122,7 @@ func fetchWith(ctx context.Context, client *http.Client, rawURL string) ([]byte,
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != 200 {
-		return nil, "", fmt.Errorf("HTTP %d", resp.StatusCode)
+		return nil, "", httpStatusError(resp.StatusCode)
 	}
 	data, err := io.ReadAll(io.LimitReader(resp.Body, maxIconSize+1))
 	if err != nil {

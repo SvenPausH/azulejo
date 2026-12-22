@@ -153,6 +153,7 @@ func (a *App) handleOIDCCallback(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, "/?error=disabled", http.StatusFound)
 		return
 	}
+	a.syncAvatar(r.Context(), u, claims)
 	if err := a.createSession(w, r, u.ID); err != nil {
 		fail("session", err)
 		return
