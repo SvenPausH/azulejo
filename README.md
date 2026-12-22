@@ -86,18 +86,34 @@ The current result and your IP are shown in the page footer and in the tooltip o
 
 ### SSO with EGroupware
 
-1. In EGroupware: *Admin → Applications → OpenID / OAuth2 server → Clients → Add*.
-   - Redirect URI: `https://portal.example.org/auth/oidc/callback`
-   - Grant: *Authorization Code*, scopes `openid profile email`
-2. Set in Azulejo:
+1. In EGroupware, open *Admin → Applications → OpenID / OAuth2 server → Clients* and add a client:
+
+   | Field (German label) | Value |
+   |---|---|
+   | Name | `Azulejo` |
+   | Identifier (*Kennung*) | `azulejo`, this is the `OIDC_CLIENT_ID` |
+   | Secret (*Geheimnis*) | A long random value, this is the `OIDC_CLIENT_SECRET`. Note it down before saving, EGroupware does not show it again. |
+   | Redirect URI (*Weiterleitungsadresse*) | `https://portal.example.org/auth/oidc/callback` |
+   | Grants (*Erlaubte Verfahren*) | *Authorization Code*. *Refresh Token* is not used, but does no harm. |
+   | Limit scopes (*Gültigkeit (Scope) einschränken*) | *OpenID*, *E-Mail*, *profile* |
+   | Status | Active (*Aktiv*) |
+   | Token lifetimes | Keep the defaults. Azulejo uses the access token only during login, then its own session applies (`AZULEJO_SESSION_DAYS`). |
+
+2. Add this to `environment` in `docker-compose.yml` and run `docker compose up -d`:
+
+   ```yaml
+   AZULEJO_BASE_URL: "https://portal.example.org"
+   OIDC_EGROUPWARE_URL: "https://egw.example.org/egroupware"
+   OIDC_CLIENT_ID: "azulejo"
+   OIDC_CLIENT_SECRET: "secret-from-step-1"
    ```
-   AZULEJO_BASE_URL=https://portal.example.org
-   OIDC_EGROUPWARE_URL=https://egw.example.org/egroupware
-   OIDC_CLIENT_ID=azulejo
-   OIDC_CLIENT_SECRET=...
-   ```
-   EGroupware has no discovery document, so Azulejo fills in its fixed endpoints
+
+   Azulejo does not need a discovery document for this, it fills in EGroupware's fixed endpoints
    (`/openid/endpoint.php/authorize`, `/access_token`, `/userinfo`).
+
+3. Log in with *Mit EGroupware anmelden*. `docker logs azulejo` shows lines starting with `sso:` for every SSO login: which account was used, whether groups arrived, or why the login failed.
+
+**Groups (optional).** EGroupware lists a separate `groups` scope. To request it, add *groups* to the scopes of the client in EGroupware **first**, then set `OIDC_SCOPES: "openid,profile,email,groups"`. The log shows after the next SSO login whether groups arrived. Once they do, they replace the user's groups in Azulejo on every SSO login. Without them, you manage groups and admin rights in Azulejo.
 
 ### SSO with any other OpenID Connect provider
 
@@ -116,8 +132,23 @@ Authentik, Authelia, Keycloak, Zitadel, …: set `OIDC_ISSUER` (discovery URL wi
 | `OIDC_GROUPS_CLAIM` | `groups` | Claim with group names. Groups are created in Azulejo automatically and the user's memberships are replaced by them on every login. |
 | `OIDC_ADMIN_GROUP` | | Members of this group become admins (and others lose admin on SSO login) |
 | `OIDC_AUTO_CREATE` | `true` | Create unknown users on first SSO login |
+| `OIDC_LINK_EMAIL` | `true` | Link an existing account with the same email address on first SSO login |
+| `OIDC_LINK_USERNAME` | `true` | Link an existing account with the same user name on first SSO login |
 
-An SSO login is linked to an existing local account with the same user name, so you can create users first and let them sign in with SSO later. The local admin keeps working when the SSO server is down.
+### How SSO logins find their account
+
+You can create users first and let them sign in with SSO later. On the **first** SSO login Azulejo looks for an existing account that is not linked yet:
+
+1. **Same email address**, if exactly one account has it. Not used if the provider marks the address as unverified (`email_verified`), or, with `OIDC_ISSUER`, does not say that it is verified.
+2. **Same user name**, unless that account is an administrator or has a different email address.
+
+Otherwise a new account is created. If the user name is taken, it gets a number, such as `anna-2`. From then on only the provider's fixed user ID (`sub`) counts, so later changes of name or address do not matter. Tiles, favorites, admin rights and the local password of a linked account are kept.
+
+**Security:** whoever can enter someone else's address at the SSO provider can take over that person's Azulejo account, as long as it is not linked yet. If your users can change their own address there and you do not trust all of them, set `OIDC_LINK_EMAIL=false`.
+
+**Two accounts for one person?** Set the same email address in the older account. Then, as an admin, delete the newer SSO account under *Verwaltung → Benutzer*; this also deletes its personal tiles and favorites. The next SSO login is linked to the older account.
+
+The local admin keeps working when the SSO server is down.
 
 ## Development
 

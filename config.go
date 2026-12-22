@@ -45,6 +45,8 @@ type OIDCConfig struct {
 	GroupsClaim   string
 	AdminGroup    string
 	AutoCreate    bool
+	LinkEmail     bool // link existing accounts by email on first SSO login
+	LinkUsername  bool // same, by user name
 }
 
 func env(key, def string) string {
@@ -157,6 +159,8 @@ func loadConfig() *Config {
 	o.GroupsClaim = env("OIDC_GROUPS_CLAIM", "groups")
 	o.AdminGroup = env("OIDC_ADMIN_GROUP", "")
 	o.AutoCreate = envBool("OIDC_AUTO_CREATE", true)
+	o.LinkEmail = envBool("OIDC_LINK_EMAIL", true)
+	o.LinkUsername = envBool("OIDC_LINK_USERNAME", true)
 	hasEndpoints := o.Issuer != "" || (o.AuthURL != "" && o.TokenURL != "" && o.UserInfoURL != "")
 	o.Enabled = o.ClientID != "" && hasEndpoints
 	if o.ClientID != "" && !hasEndpoints {

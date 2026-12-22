@@ -11,6 +11,7 @@ import (
 	"io"
 	"log"
 	"net/http"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -197,12 +198,103 @@ func claimList(c map[string]any, key string) ([]string, bool) {
 		for _, x := range t {
 			out = append(out, strings.TrimSpace(fmt.Sprint(x)))
 		}
+	case map[string]any: // id => name, how PHP encodes arrays with keys
+		for _, x := range t {
+			out = append(out, strings.TrimSpace(fmt.Sprint(x)))
+		}
+		sort.Strings(out)
 	case string:
 		for _, x := range strings.Split(t, ",") {
 			out = append(out, strings.TrimSpace(x))
 		}
 	}
 	return out, true
+}
+
+// emailUsable reports whether the provider's email address may be used to
+// find an existing account. An address marked as unverified never is. If the
+// provider says nothing about it, only manually configured servers such as
+// EGroupware are trusted: they are run by the same people as Azulejo, while a
+// discovery provider may let strangers sign up with any address.
+func (c *OIDCConfig) emailUsable(claims map[string]any) bool {
+	v := claimString(claims, "email_verified")
+	if v == "" {
+		return c.AuthURL != ""
+	}
+	return strings.EqualFold(v, "true") || v == "1"
+}
+
+// findLinkable looks for an existing account that belongs to a first-time SSO
+// user. It returns id 0 if there is none, and how the account was matched.
+// Accounts that already belong to an SSO identity are never returned.
+func (a *App) findLinkable(tx *sql.Tx, claims map[string]any, email string) (id int64, how string, err error) {
+	c := &a.cfg.OIDC
+	if c.LinkEmail && email != "" {
+		var total int
+		var free sql.NullInt64
+		err = tx.QueryRow(`SELECT COUNT(*), MAX(CASE WHEN oidc_sub IS NULL THEN id END) FROM users WHERE TRIM(email) = ? COLLATE NOCASE`, email).Scan(&total, &free)
+		if err != nil {
+			return 0, "", err
+		}
+		switch {
+		case total == 0:
+		case !c.emailUsable(claims):
+			log.Printf("sso: not linked by email: the provider does not confirm the address (email_verified)")
+		case total > 1:
+			log.Printf("sso: not linked by email: %d accounts have this address", total)
+		case !free.Valid:
+			log.Printf("sso: not linked by email: the account with this address belongs to another SSO user")
+		default:
+			return free.Int64, "email", nil
+		}
+	}
+	// Only a real user name counts here, not the fallback to email or sub.
+	name := claimString(claims, c.UsernameClaim, "preferred_username")
+	if c.LinkUsername && name != "" {
+		var isAdmin bool
+		var oldEmail string
+		err = tx.QueryRow(`SELECT id, is_admin, TRIM(email) FROM users WHERE username = ? AND oidc_sub IS NULL`, name).Scan(&id, &isAdmin, &oldEmail)
+		switch {
+		case errors.Is(err, sql.ErrNoRows):
+			return 0, "", nil
+		case err != nil:
+			return 0, "", err
+		case isAdmin:
+			// Every installation has a well-known "admin": the name alone
+			// must not be enough to take it over.
+			log.Printf("sso: not linked by user name: %q is an administrator", name)
+		case oldEmail != "" && email != "" && !strings.EqualFold(oldEmail, email):
+			log.Printf("sso: not linked by user name: %q has a different email address", name)
+		default:
+			return id, "user name", nil
+		}
+	}
+	return 0, "", nil
+}
+
+// freeUsername returns name, or name-2, name-3, ... if it is taken.
+func freeUsername(tx *sql.Tx, name string) (string, error) {
+	try := name
+	for i := 2; ; i++ {
+		var n int
+		if err := tx.QueryRow(`SELECT COUNT(*) FROM users WHERE username = ?`, try).Scan(&n); err != nil {
+			return "", err
+		}
+		if n == 0 {
+			return try, nil
+		}
+		try = fmt.Sprintf("%s-%d", name, i)
+	}
+}
+
+// claimNames lists the names (not the values) of all claims, for the log.
+func claimNames(claims map[string]any) string {
+	names := make([]string, 0, len(claims))
+	for k := range claims {
+		names = append(names, k)
+	}
+	sort.Strings(names)
+	return strings.Join(names, ", ")
 }
 
 // upsertOIDCUser finds or creates the local account for an SSO login and
@@ -222,15 +314,24 @@ func (a *App) upsertOIDCUser(claims map[string]any) (*User, error) {
 	}
 	defer tx.Rollback()
 	var id int64
+	how := "known SSO account"
 	err = tx.QueryRow(`SELECT id FROM users WHERE oidc_sub = ?`, sub).Scan(&id)
 	if errors.Is(err, sql.ErrNoRows) {
-		// Link an existing account with the same username, if not yet linked.
-		err = tx.QueryRow(`SELECT id FROM users WHERE username = ? AND oidc_sub IS NULL`, username).Scan(&id)
-		if err == nil {
+		var by string
+		id, by, err = a.findLinkable(tx, claims, email)
+		if err != nil {
+			return nil, err
+		}
+		if id != 0 {
+			how = "existing account linked by " + by
 			_, err = tx.Exec(`UPDATE users SET oidc_sub = ? WHERE id = ?`, sub, id)
-		} else if errors.Is(err, sql.ErrNoRows) {
+		} else {
+			how = "new account"
 			if !a.cfg.OIDC.AutoCreate {
 				return nil, errors.New("user unknown and OIDC_AUTO_CREATE=false")
+			}
+			if username, err = freeUsername(tx, username); err != nil {
+				return nil, err
 			}
 			res, e := tx.Exec(`INSERT INTO users (username, display_name, email, source, oidc_sub) VALUES (?, ?, ?, 'oidc', ?)`,
 				username, display, email, sub)
@@ -246,7 +347,8 @@ func (a *App) upsertOIDCUser(claims map[string]any) (*User, error) {
 	if display != "" || email != "" {
 		tx.Exec(`UPDATE users SET display_name = COALESCE(NULLIF(?, ''), display_name), email = COALESCE(NULLIF(?, ''), email) WHERE id = ?`, display, email, id)
 	}
-	if groups, ok := claimList(claims, a.cfg.OIDC.GroupsClaim); ok {
+	groups, hasGroups := claimList(claims, a.cfg.OIDC.GroupsClaim)
+	if hasGroups {
 		var ids []int64
 		isAdmin := false
 		for _, g := range groups {
@@ -272,5 +374,15 @@ func (a *App) upsertOIDCUser(claims map[string]any) (*User, error) {
 	if err := tx.Commit(); err != nil {
 		return nil, err
 	}
-	return a.userByID(id)
+	u, err := a.userByID(id)
+	if err != nil {
+		return nil, err
+	}
+	log.Printf("sso: login %q (%s), claims received: %s", u.Username, how, claimNames(claims))
+	if hasGroups {
+		log.Printf("sso: groups of %q from claim %q: %q", u.Username, a.cfg.OIDC.GroupsClaim, groups)
+	} else {
+		log.Printf("sso: no groups for %q, claim %q is missing; memberships stay as they are", u.Username, a.cfg.OIDC.GroupsClaim)
+	}
+	return u, nil
 }

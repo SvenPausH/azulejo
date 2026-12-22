@@ -93,6 +93,7 @@ type User struct {
 	Groups      []int64  `json:"groups"`
 	GroupNames  []string `json:"group_names,omitempty"`
 	HasPassword bool     `json:"has_password"`
+	SSOLinked   bool     `json:"sso_linked"`
 	CreatedAt   string   `json:"created_at,omitempty"`
 }
 
@@ -119,12 +120,12 @@ type Tile struct {
 	Groups      []int64 `json:"groups"`
 }
 
-const userCols = `id, username, display_name, email, password_hash, is_admin, source, disabled, created_at`
+const userCols = `id, username, display_name, email, password_hash, is_admin, source, disabled, created_at, oidc_sub IS NOT NULL`
 
 func scanUser(row interface{ Scan(...any) error }) (*User, string, error) {
 	u := &User{}
 	var hash string
-	err := row.Scan(&u.ID, &u.Username, &u.DisplayName, &u.Email, &hash, &u.IsAdmin, &u.Source, &u.Disabled, &u.CreatedAt)
+	err := row.Scan(&u.ID, &u.Username, &u.DisplayName, &u.Email, &hash, &u.IsAdmin, &u.Source, &u.Disabled, &u.CreatedAt, &u.SSOLinked)
 	if err != nil {
 		return nil, "", err
 	}

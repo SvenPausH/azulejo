@@ -718,7 +718,7 @@
     $('#user-rows').replaceChildren(...state.users.map((u) => h('tr', {},
       h('td', {}, h('strong', {}, u.username), u.disabled ? h('span', { class: 'pill warn' }, 'gesperrt') : null),
       h('td', {}, u.display_name || '', u.email ? h('div', { class: 'hint' }, u.email) : null),
-      h('td', {}, u.source === 'oidc' ? 'SSO' : 'lokal'),
+      h('td', {}, u.source === 'oidc' ? 'SSO' : u.sso_linked ? 'lokal + SSO' : 'lokal'),
       h('td', {}, (u.group_names || []).map((n) => h('span', { class: 'pill' }, n))),
       h('td', {}, u.is_admin ? 'Admin' : 'Benutzer'),
       rowButton('user', u, u.username, openUserEditor))));

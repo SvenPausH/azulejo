@@ -23,6 +23,8 @@ services:
       # OIDC_EGROUPWARE_URL: "https://egw.example.org/egroupware"
       # OIDC_CLIENT_ID: "azulejo"
       # OIDC_CLIENT_SECRET: "secret-from-egroupware"
+      # Groups from EGroupware: also allow the scope "groups" in the EGroupware client.
+      # OIDC_SCOPES: "openid,profile,email,groups"
       # OIDC_ADMIN_GROUP: "Admins"
 
 volumes:
