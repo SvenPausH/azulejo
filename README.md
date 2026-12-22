@@ -1,4 +1,8 @@
-# Azulejo
+<p align="center">
+  <img src="web/logo.svg" width="128" height="128" alt="Azulejo logo">
+</p>
+
+<h1 align="center">Azulejo</h1>
 
 A small, self-hosted **app portal**: a tile dashboard for the applications you run at home.
 One Docker container, no separate web server, no database server.
