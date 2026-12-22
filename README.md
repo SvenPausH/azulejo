@@ -7,10 +7,15 @@ One Docker container, no separate web server, no database server.
 
 ## Features
 
-- **Tiles** with logo, name, description, category and accent color. Responsive grid for desktop and phone. Light and dark mode: follows the system or can be switched with the button in the header (saved in the browser).
+- **Tiles** with logo, name, description, category and accent color. Responsive grid for desktop and phone.
+- **Display settings** in the header, saved per browser and usable without login:
+  - colors: automatic (follows the system, including its contrast setting), light, dark or high contrast;
+  - size: normal, large or extra large;
+  - view: tiles, or a compact list with foldable sections (favorites, shared, own).
+- **Accessibility**: everything works with the keyboard, including sorting, and is labelled for screen readers. Respects the system settings for reduced motion and forced colors.
 - **Shared tiles** maintained by admins, visible to everyone, to all logged-in users, or only to selected **groups**.
 - **Personal tiles**: every logged-in user can add their own.
-- **Favorites**: logged-in users star tiles; favorites appear at the top in their own order (drag or ◀ ▶ in edit mode).
+- **Favorites**: logged-in users star tiles; favorites appear at the top in their own order (drag or use the arrow buttons in edit mode).
 - **Internal and external address per tile.** Azulejo detects whether you are at home or outside:
   - at home it opens the preferred address, the other one stays one click away;
   - from outside the internal link is shown as inactive, a tile with only an internal address is greyed out;

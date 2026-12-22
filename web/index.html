@@ -13,80 +13,105 @@
 <script src="/app.js" defer></script>
 </head>
 <body>
+<a class="skip" href="#content">Zum Inhalt springen</a>
 <header class="topbar">
-  <a class="brand" href="/" aria-label="Startseite">
+  <a class="brand" href="/">
     <img src="/logo.svg" alt="" width="32" height="32">
-    <span id="site-title">Azulejo</span>
+    <span id="site-title">Azulejo</span><span class="sr-only">, Startseite</span>
   </a>
   <div class="search">
     <input id="search" type="search" placeholder="Suchen…" autocomplete="off" aria-label="Kacheln durchsuchen">
   </div>
-  <button id="theme-btn" class="theme-btn" type="button"></button>
+  <button id="display-btn" class="display-btn" type="button" aria-label="Darstellung" title="Darstellung" aria-expanded="false" aria-controls="display-panel"><span aria-hidden="true">◐</span><span class="lbl">Darstellung</span></button>
+  <div id="display-panel" class="display-panel" role="group" aria-label="Darstellung" hidden>
+    <fieldset>
+      <legend>Farben</legend>
+      <label class="check"><input type="radio" name="theme" value="auto"> Automatisch (wie das System)</label>
+      <label class="check"><input type="radio" name="theme" value="light"> Hell</label>
+      <label class="check"><input type="radio" name="theme" value="dark"> Dunkel</label>
+      <label class="check"><input type="radio" name="theme" value="contrast"> Starker Kontrast</label>
+    </fieldset>
+    <fieldset>
+      <legend>Größe</legend>
+      <label class="check"><input type="radio" name="size" value="normal"> Normal</label>
+      <label class="check"><input type="radio" name="size" value="large"> Groß</label>
+      <label class="check"><input type="radio" name="size" value="xlarge"> Sehr groß</label>
+    </fieldset>
+    <fieldset>
+      <legend>Ansicht</legend>
+      <label class="check"><input type="radio" name="view" value="tiles"> Kacheln</label>
+      <label class="check"><input type="radio" name="view" value="list"> Liste</label>
+    </fieldset>
+    <p class="hint">Gilt für diesen Browser.</p>
+  </div>
   <button id="net-badge" class="net-badge" type="button" title="Netzwerk"></button>
   <div class="user-area">
     <button id="login-btn" class="btn primary" type="button" hidden>Anmelden</button>
     <div id="user-menu" class="menu" hidden>
-      <button id="user-btn" class="btn ghost avatar-btn" type="button" aria-haspopup="true" aria-expanded="false">
-        <span class="avatar" id="user-avatar"></span><span id="user-name" class="user-name"></span>
+      <button id="user-btn" class="btn ghost avatar-btn" type="button" aria-expanded="false" aria-controls="user-menu-list">
+        <span class="avatar" id="user-avatar" aria-hidden="true"></span><span class="sr-only">Benutzermenü:</span> <span id="user-name" class="user-name"></span>
       </button>
       <div class="menu-list" id="user-menu-list" hidden>
-        <button type="button" data-action="add-tile">＋ Kachel hinzufügen</button>
-        <button type="button" data-action="edit-mode">✎ Bearbeiten</button>
-        <button type="button" data-action="admin" class="admin-only">⚙ Verwaltung</button>
-        <button type="button" data-action="password" id="pw-menu">🔑 Passwort ändern</button>
+        <button type="button" data-action="add-tile"><span aria-hidden="true">＋</span> Kachel hinzufügen</button>
+        <button type="button" data-action="edit-mode"><span aria-hidden="true">✎</span> Bearbeiten</button>
+        <button type="button" data-action="admin" class="admin-only"><span aria-hidden="true">⚙</span> Verwaltung</button>
+        <button type="button" data-action="password" id="pw-menu"><span aria-hidden="true">🔑</span> Passwort ändern</button>
         <hr>
-        <button type="button" data-action="logout">⎋ Abmelden</button>
+        <button type="button" data-action="logout"><span aria-hidden="true">⎋</span> Abmelden</button>
       </div>
     </div>
   </div>
 </header>
 
-<div id="edit-bar" class="edit-bar" hidden>
-  <span>Bearbeitungsmodus: Kacheln anklicken zum Ändern, ziehen zum Sortieren. Favoriten mit ◀ ▶ verschieben.</span>
-  <button class="btn" type="button" data-action="add-tile">＋ Kachel</button>
+<main id="content" tabindex="-1">
+<div id="edit-bar" class="edit-bar" role="group" aria-label="Bearbeitungsmodus" tabindex="-1" hidden>
+  <span>Bearbeitungsmodus: Kacheln anklicken zum Ändern. Zum Sortieren ziehen oder die Pfeile an der Kachel benutzen.</span>
+  <button class="btn" type="button" data-action="add-tile"><span aria-hidden="true">＋</span> Kachel</button>
   <button class="btn primary" type="button" data-action="edit-done">Fertig</button>
 </div>
 
-<main id="main">
+<div id="main">
+  <h1 class="sr-only">Kacheln</h1>
   <div id="tiles"></div>
   <p id="empty" class="empty" hidden></p>
-</main>
+</div>
 
-<section id="admin" class="admin" hidden>
+<section id="admin" class="admin" aria-labelledby="admin-title" hidden>
   <div class="admin-head">
-    <h1>Verwaltung</h1>
-    <button class="btn" type="button" data-action="admin-close">← Zurück zu den Kacheln</button>
+    <h1 id="admin-title" tabindex="-1">Verwaltung</h1>
+    <button class="btn" type="button" data-action="admin-close"><span aria-hidden="true">←</span> Zurück zu den Kacheln</button>
   </div>
-  <nav class="tabs" role="tablist">
-    <button type="button" role="tab" data-tab="users" class="active">Benutzer</button>
-    <button type="button" role="tab" data-tab="groups">Gruppen</button>
-    <button type="button" role="tab" data-tab="shared">Freigegebene Kacheln</button>
-  </nav>
-  <div class="tab" id="tab-users">
-    <div class="tab-actions"><button class="btn primary" type="button" data-action="user-new">＋ Benutzer</button></div>
-    <div class="table-wrap"><table class="list"><thead><tr><th>Benutzer</th><th>Name</th><th>Herkunft</th><th>Gruppen</th><th>Rolle</th><th></th></tr></thead><tbody id="user-rows"></tbody></table></div>
+  <div class="tabs" role="tablist" aria-label="Bereiche der Verwaltung">
+    <button type="button" role="tab" id="tabbtn-users" aria-controls="tab-users" aria-selected="true" tabindex="0" data-tab="users" class="active">Benutzer</button>
+    <button type="button" role="tab" id="tabbtn-groups" aria-controls="tab-groups" aria-selected="false" tabindex="-1" data-tab="groups">Gruppen</button>
+    <button type="button" role="tab" id="tabbtn-shared" aria-controls="tab-shared" aria-selected="false" tabindex="-1" data-tab="shared">Freigegebene Kacheln</button>
   </div>
-  <div class="tab" id="tab-groups" hidden>
-    <div class="tab-actions"><button class="btn primary" type="button" data-action="group-new">＋ Gruppe</button></div>
-    <div class="table-wrap"><table class="list"><thead><tr><th>Gruppe</th><th>Beschreibung</th><th></th></tr></thead><tbody id="group-rows"></tbody></table></div>
+  <div class="tab" id="tab-users" role="tabpanel" aria-labelledby="tabbtn-users">
+    <div class="tab-actions"><button class="btn primary" type="button" data-action="user-new"><span aria-hidden="true">＋</span> Benutzer</button></div>
+    <div class="table-wrap"><table class="list"><thead><tr><th>Benutzer</th><th>Name</th><th>Herkunft</th><th>Gruppen</th><th>Rolle</th><th><span class="sr-only">Aktion</span></th></tr></thead><tbody id="user-rows"></tbody></table></div>
   </div>
-  <div class="tab" id="tab-shared" hidden>
-    <div class="tab-actions"><button class="btn primary" type="button" data-action="shared-new">＋ Freigegebene Kachel</button></div>
-    <div class="table-wrap"><table class="list"><thead><tr><th>Kachel</th><th>Kategorie</th><th>Sichtbar für</th><th>Adressen</th><th></th></tr></thead><tbody id="shared-rows"></tbody></table></div>
+  <div class="tab" id="tab-groups" role="tabpanel" aria-labelledby="tabbtn-groups" hidden>
+    <div class="tab-actions"><button class="btn primary" type="button" data-action="group-new"><span aria-hidden="true">＋</span> Gruppe</button></div>
+    <div class="table-wrap"><table class="list"><thead><tr><th>Gruppe</th><th>Beschreibung</th><th><span class="sr-only">Aktion</span></th></tr></thead><tbody id="group-rows"></tbody></table></div>
+  </div>
+  <div class="tab" id="tab-shared" role="tabpanel" aria-labelledby="tabbtn-shared" hidden>
+    <div class="tab-actions"><button class="btn primary" type="button" data-action="shared-new"><span aria-hidden="true">＋</span> Freigegebene Kachel</button></div>
+    <div class="table-wrap"><table class="list"><thead><tr><th>Kachel</th><th>Kategorie</th><th>Sichtbar für</th><th>Adressen</th><th><span class="sr-only">Aktion</span></th></tr></thead><tbody id="shared-rows"></tbody></table></div>
   </div>
 </section>
+</main>
 
 <footer class="foot"><span id="net-detail"></span> · <a href="https://github.com/SvenPausH/azulejo" id="repo-link" target="_blank" rel="noopener">Azulejo</a> <span id="version"></span></footer>
 
 <!-- Login -->
-<dialog id="dlg-login" class="dlg">
+<dialog id="dlg-login" class="dlg" aria-labelledby="login-title">
   <form method="dialog" id="form-login">
-    <h2>Anmelden</h2>
+    <h2 id="login-title">Anmelden</h2>
     <a id="sso-btn" class="btn primary block" href="/auth/oidc/start" hidden>Mit SSO anmelden</a>
     <div id="sso-sep" class="sep" hidden><span>oder</span></div>
     <label>Benutzername<input name="username" autocomplete="username" required></label>
     <label>Passwort<input name="password" type="password" autocomplete="current-password" required></label>
-    <p class="err" hidden></p>
+    <p class="err" role="alert" hidden></p>
     <div class="actions">
       <button class="btn" type="button" data-close>Abbrechen</button>
       <button class="btn primary" type="submit">Anmelden</button>
@@ -95,12 +120,12 @@
 </dialog>
 
 <!-- Password -->
-<dialog id="dlg-password" class="dlg">
+<dialog id="dlg-password" class="dlg" aria-labelledby="password-title">
   <form method="dialog" id="form-password">
-    <h2>Passwort ändern</h2>
+    <h2 id="password-title">Passwort ändern</h2>
     <label id="pw-current-label">Aktuelles Passwort<input name="current" type="password" autocomplete="current-password"></label>
     <label>Neues Passwort<input name="new" type="password" autocomplete="new-password" minlength="8" required></label>
-    <p class="err" hidden></p>
+    <p class="err" role="alert" hidden></p>
     <div class="actions">
       <button class="btn" type="button" data-close>Abbrechen</button>
       <button class="btn primary" type="submit">Speichern</button>
@@ -109,7 +134,7 @@
 </dialog>
 
 <!-- Tile editor -->
-<dialog id="dlg-tile" class="dlg wide">
+<dialog id="dlg-tile" class="dlg wide" aria-labelledby="tile-dlg-title">
   <form method="dialog" id="form-tile">
     <h2 id="tile-dlg-title">Kachel</h2>
     <div class="grid2">
@@ -130,18 +155,18 @@
     <fieldset class="logo-field">
       <legend>Logo</legend>
       <div class="logo-row">
-        <div class="logo-preview" id="logo-preview"></div>
+        <div class="logo-preview" id="logo-preview" aria-hidden="true"></div>
         <div class="logo-tools">
-          <input type="search" id="icon-q" placeholder="Logo suchen, z. B. nextcloud" autocomplete="off">
+          <input type="search" id="icon-q" aria-label="Logo suchen" placeholder="Logo suchen, z. B. nextcloud" autocomplete="off">
           <div class="logo-buttons">
-            <label class="btn small">Hochladen<input type="file" id="icon-file" accept="image/*" hidden></label>
+            <label class="btn small">Hochladen<input type="file" id="icon-file" accept="image/*" class="sr-only"></label>
             <button class="btn small" type="button" id="icon-favicon">Von der Seite holen</button>
             <button class="btn small" type="button" id="icon-clear">Entfernen</button>
           </div>
         </div>
       </div>
       <div class="icon-results" id="icon-results"></div>
-      <p class="hint" id="icon-msg"></p>
+      <p class="hint" id="icon-msg" role="status"></p>
     </fieldset>
 
     <div class="grid3">
@@ -161,11 +186,11 @@
             <option value="groups">Nur bestimmte Gruppen</option>
           </select>
         </label>
-        <div class="group-checks" id="tile-groups"></div>
+        <div class="group-checks" id="tile-groups" role="group" aria-label="Gruppen"></div>
       </div>
     </fieldset>
 
-    <p class="err" hidden></p>
+    <p class="err" role="alert" hidden></p>
     <div class="actions">
       <button class="btn danger" type="button" id="tile-delete" hidden>Löschen</button>
       <span class="grow"></span>
@@ -177,7 +202,7 @@
 <datalist id="categories"></datalist>
 
 <!-- User editor -->
-<dialog id="dlg-user" class="dlg">
+<dialog id="dlg-user" class="dlg" aria-labelledby="user-dlg-title">
   <form method="dialog" id="form-user">
     <h2 id="user-dlg-title">Benutzer</h2>
     <label>Benutzername<input name="username" required pattern="[A-Za-z0-9._@\-]+" maxlength="64"></label>
@@ -187,7 +212,7 @@
     <label class="check"><input type="checkbox" name="is_admin"> Administrator</label>
     <label class="check"><input type="checkbox" name="disabled"> Gesperrt</label>
     <fieldset><legend>Gruppen</legend><div class="group-checks" id="user-groups"></div></fieldset>
-    <p class="err" hidden></p>
+    <p class="err" role="alert" hidden></p>
     <div class="actions">
       <button class="btn danger" type="button" id="user-delete" hidden>Löschen</button>
       <span class="grow"></span>
@@ -198,12 +223,12 @@
 </dialog>
 
 <!-- Group editor -->
-<dialog id="dlg-group" class="dlg">
+<dialog id="dlg-group" class="dlg" aria-labelledby="group-title">
   <form method="dialog" id="form-group">
-    <h2>Gruppe</h2>
+    <h2 id="group-title">Gruppe</h2>
     <label>Name<input name="name" required maxlength="60"></label>
     <label>Beschreibung<input name="description" maxlength="160"></label>
-    <p class="err" hidden></p>
+    <p class="err" role="alert" hidden></p>
     <div class="actions">
       <button class="btn danger" type="button" id="group-delete" hidden>Löschen</button>
       <span class="grow"></span>
@@ -213,6 +238,7 @@
   </form>
 </dialog>
 
-<div id="toast" class="toast" role="status" hidden></div>
+<div id="toast" class="toast" role="status"></div>
+<div id="live" class="sr-only" role="status"></div>
 </body>
 </html>

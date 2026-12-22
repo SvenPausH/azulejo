@@ -9,7 +9,7 @@
     for (const [k, v] of Object.entries(attrs || {})) {
       if (v === undefined || v === null || v === false) continue;
       if (k === 'class') el.className = v;
-      else if (k === 'style') Object.assign(el.style, v);
+      else if (k === 'style') Object.entries(v).forEach(([p, x]) => el.style.setProperty(p, x));
       else if (k.startsWith('on')) el.addEventListener(k.slice(2), v);
       else if (k === 'dataset') Object.assign(el.dataset, v);
       else el.setAttribute(k, v === true ? '' : v);
@@ -38,12 +38,11 @@
     return data;
   }
 
-  function toast(msg, ms = 3200) {
+  function toast(msg, ms = 5000) {
     const t = $('#toast');
     t.textContent = msg;
-    t.hidden = false;
     clearTimeout(toast.timer);
-    toast.timer = setTimeout(() => { t.hidden = true; }, ms);
+    toast.timer = setTimeout(() => { t.textContent = ''; }, ms);
   }
 
   function showErr(form, msg) {
@@ -52,23 +51,53 @@
     p.hidden = !msg;
   }
 
-  // ---------- theme ----------
-  const THEMES = { auto: ['◐', 'Automatisch (wie das System)'], light: ['☀', 'Hell'], dark: ['☾', 'Dunkel'] };
-  function renderTheme() {
-    const t = window.azulejoTheme.get();
-    const b = $('#theme-btn');
-    b.textContent = THEMES[t][0];
-    b.title = `Darstellung: ${THEMES[t][1]}. Klicken zum Wechseln.`;
-    b.setAttribute('aria-label', b.title);
+  // Reads a short message to screen readers without showing it.
+  function announce(msg) { $('#live').textContent = msg; }
+
+  // Re-rendering replaces elements. Controls with a data-fk key get the keyboard focus back,
+  // also when they moved to another place. If the control is gone, `fallback` gets it.
+  function keepFocus(root, render, fallback) {
+    const key = root.contains(document.activeElement) ? document.activeElement.dataset.fk : null;
+    render();
+    if (!key) return;
+    const plain = key.replace('fav-', '');
+    const usable = (el) => el && !el.disabled && el.offsetParent !== null;
+    const target = [key, key.replace('up:', 'down:'), key.replace('down:', 'up:'), plain]
+      .map((k) => $(`[data-fk="${CSS.escape(k)}"]`, root)).find(usable) || fallback();
+    if (target) target.focus();
   }
-  $('#theme-btn').addEventListener('click', () => {
-    const order = ['auto', 'light', 'dark'];
-    const next = order[(order.indexOf(window.azulejoTheme.get()) + 1) % order.length];
-    window.azulejoTheme.set(next);
-    renderTheme();
-    toast(`Darstellung: ${THEMES[next][1]}`);
+
+  // ---------- panels that open below a button ----------
+  function disclosure(btn, panel) {
+    const toggle = (open) => {
+      panel.hidden = !open;
+      btn.setAttribute('aria-expanded', String(open));
+    };
+    btn.addEventListener('click', () => toggle(panel.hidden));
+    const inside = (el) => el && (btn.contains(el) || panel.contains(el));
+    document.addEventListener('click', (e) => { if (!inside(e.target)) toggle(false); });
+    for (const el of [btn, panel]) {
+      el.addEventListener('keydown', (e) => {
+        if (e.key !== 'Escape' || panel.hidden) return;
+        toggle(false);
+        btn.focus();
+      });
+      el.addEventListener('focusout', (e) => { if (e.relatedTarget && !inside(e.relatedTarget)) toggle(false); });
+    }
+    return toggle;
+  }
+
+  // ---------- display settings ----------
+  const display = window.azulejoDisplay;
+  const displayPanel = $('#display-panel');
+  disclosure($('#display-btn'), displayPanel);
+  for (const name of ['theme', 'size', 'view']) {
+    $(`input[name=${name}][value=${display.get(name)}]`, displayPanel).checked = true;
+  }
+  displayPanel.addEventListener('change', (e) => {
+    display.set(e.target.name, e.target.value);
+    if (e.target.name === 'view' && state.data) renderTiles();
   });
-  renderTheme();
 
   // ---------- network ----------
   const NET_KEY = 'azulejo.net';
@@ -126,7 +155,7 @@
       return h('div', { class: cls }, h('img', { src: t.icon, alt: '', loading: 'lazy' }));
     }
     const letter = (t.title || '?').trim().charAt(0).toUpperCase();
-    return h('div', { class: cls + ' letter' }, letter);
+    return h('div', { class: cls + ' letter', 'aria-hidden': 'true' }, letter);
   }
 
   function isFav(t) { return (state.data.favorites || []).includes(t.id); }
@@ -138,76 +167,102 @@
     } catch (err) { toast(err.message); }
   }
 
-  async function saveFavOrder(ids) {
+  // Moves one id next to another one and saves the new order.
+  async function reorder(id, targetId, after, inFav) {
+    const all = inFav ? state.data.favorites : state.data.tiles.filter(canEdit).map((t) => t.id);
+    const ids = all.filter((x) => x !== id);
+    ids.splice(ids.indexOf(targetId) + (after ? 1 : 0), 0, id);
     try {
-      await api('PUT', '/api/favorites', ids);
+      if (inFav) await api('PUT', '/api/favorites', ids);
+      else await api('POST', '/api/tiles/order', ids);
       await load();
-    } catch (err) { toast(err.message); }
+      return true;
+    } catch (err) { toast(err.message); return false; }
   }
 
-  async function moveFav(t, step) {
-    const ids = [...state.data.favorites];
-    const i = ids.indexOf(t.id), j = i + step;
-    if (i < 0 || j < 0 || j >= ids.length) return;
-    [ids[i], ids[j]] = [ids[j], ids[i]];
-    await saveFavOrder(ids);
+  async function moveTile(t, step, siblings, inFav) {
+    const i = siblings.indexOf(t);
+    const other = siblings[i + step];
+    if (other && await reorder(t.id, other.id, step > 0, inFav)) {
+      announce(`${t.title}: Position ${i + step + 1} von ${siblings.length}`);
+    }
   }
 
-  // inFav: the tile is drawn in the favorites section at the top.
-  function tileEl(t, inFav = false) {
+  // Black or white, whichever is easier to read on the given #rrggbb color.
+  function textOn(color) {
+    const [r, g, b] = [1, 3, 5].map((i) => {
+      const c = parseInt(color.slice(i, i + 2), 16) / 255;
+      return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+    });
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b > 0.179 ? '#000' : '#fff';
+  }
+
+  // One entry, used by the tile view and the list view (the look is only CSS).
+  // siblings: the tiles it can be sorted among. inFav: it is drawn in the favorites section.
+  function tileEl(t, siblings, inFav = false) {
     const li = linkInfo(t);
     const editable = state.editMode && canEdit(t);
     const sortable = state.editMode && (inFav || editable);
+    const off = li.unavailable && !state.editMode;
     const target = t.new_tab ? '_blank' : null;
     const rel = t.new_tab ? 'noopener noreferrer' : null;
-    const el = h('div', {
-      class: 'tile' + (li.unavailable && !state.editMode ? ' unavailable' : '') + (editable ? ' editable' : '') + (sortable ? ' sortable' : ''),
-      style: t.color ? { '--accent': t.color } : null,
+    const fk = (role) => ({ fk: `${inFav ? 'fav-' : ''}${role}:${t.id}` });
+    const el = h('li', {
+      class: 'tile' + (off ? ' unavailable' : '') + (editable ? ' editable' : '') + (sortable ? ' sortable' : ''),
+      style: /^#[0-9a-f]{6}$/i.test(t.color) ? { '--accent': t.color, '--on-tile': textOn(t.color) } : null,
       dataset: { id: t.id },
     });
-    if (editable) {
-      el.append(h('span', { class: 'edit-mark', 'aria-hidden': 'true' }, '✎'));
-      el.append(h('button', { class: 'stretch', type: 'button', style: { background: 'none', border: 0, cursor: 'pointer' },
-        'aria-label': `${t.title} bearbeiten`, onclick: () => openTileEditor(t) }));
-    } else if (!li.unavailable && !state.editMode) {
-      el.append(h('a', { class: 'stretch', href: li.url, target, rel, 'aria-label': t.title }));
-    }
     if (sortable) {
       el.draggable = true;
-      wireDrag(el);
+      wireDrag(el, inFav);
     }
-    if (state.data.user && !state.editMode) {
-      const fav = isFav(t);
-      el.append(h('button', {
-        class: 'star' + (fav ? ' on' : ''), type: 'button',
-        title: fav ? 'Aus Favoriten entfernen' : 'Zu Favoriten hinzufügen',
-        'aria-label': fav ? `${t.title} aus Favoriten entfernen` : `${t.title} zu Favoriten hinzufügen`,
-        'aria-pressed': String(fav),
-        onclick: (e) => { e.preventDefault(); toggleFav(t); },
-      }, fav ? '★' : '☆'));
-    }
-    if (t.owner_id !== null) el.append(h('span', { class: 'badge' }, 'Meine'));
+    if (editable) el.append(h('span', { class: 'edit-mark', 'aria-hidden': 'true' }, '✎'));
     el.append(logoEl(t));
-    el.append(h('div', { class: 'name' }, t.title));
-    if (t.description) el.append(h('div', { class: 'desc' }, t.description));
-    if (li.unavailable && !state.editMode) {
-      el.append(h('div', { class: 'note' }, 'Nur im Heimnetz'));
+
+    let name = t.title;
+    if (editable) {
+      name = h('button', { class: 'open', type: 'button', dataset: fk('open'), onclick: () => openTileEditor(t) },
+        t.title, h('span', { class: 'sr-only' }, ' bearbeiten'));
+    } else if (!off && !state.editMode) {
+      name = h('a', { class: 'open', href: li.url, target, rel, dataset: fk('open') },
+        t.title, t.new_tab ? h('span', { class: 'sr-only' }, ' (neuer Tab)') : null);
     }
+    el.append(h('div', { class: 'text' },
+      h('div', { class: 'name' }, name),
+      t.description ? h('div', { class: 'desc' }, t.description) : null));
+    if (off) el.append(h('div', { class: 'note' }, 'Nur im Heimnetz'));
+
     if (li.hasI && li.hasE) {
-      const chip = (kind, label, url, off) => off
-        ? h('span', { class: 'chip off', title: 'Nur im Heimnetz erreichbar' }, label)
-        : h('a', { class: 'chip' + (li.kind === kind ? ' active' : ''), href: url, target, rel,
-            title: url, onclick: (e) => { if (state.editMode) e.preventDefault(); } }, label);
+      const about = h('span', { class: 'sr-only' }, `: ${t.title}`);
+      const chip = (kind, label, url, inactive) => inactive || state.editMode
+        ? h('span', { class: 'chip' + (inactive ? ' off' : ''), title: inactive ? 'Nur im Heimnetz erreichbar' : url },
+            label, inactive ? h('span', { class: 'sr-only' }, ' (nur im Heimnetz erreichbar)') : null)
+        : h('a', { class: 'chip' + (li.kind === kind ? ' active' : ''), href: url, target, rel, title: url, dataset: fk(kind) },
+            label, about.cloneNode(true));
       el.append(h('div', { class: 'links' },
         chip('internal', 'Intern', t.internal_url, li.internalOff),
         chip('external', 'Extern', t.external_url, false)));
     }
-    if (inFav && state.editMode) {
-      const ids = state.data.favorites;
-      const i = ids.indexOf(t.id);
-      el.append(h('div', { class: 'fav-move' },
-        h('button', { type: 'button', title: 'Nach vorne', 'aria-label': `${t.title} nach vorne`, disabled: i === 0, onclick: () => moveFav(t, -1) }, '◀'),
-        h('button', { type: 'button', title: 'Nach hinten', 'aria-label': `${t.title} nach hinten`, disabled: i === ids.length - 1, onclick: () => moveFav(t, 1) }, '▶')));
+    if (t.owner_id !== null) el.append(h('span', { class: 'badge' }, 'Meine'));
+    if (state.data.user && !state.editMode) {
+      const fav = isFav(t);
+      el.append(h('button', {
+        class: 'star' + (fav ? ' on' : ''), type: 'button', dataset: fk('star'),
+        title: fav ? 'Aus Favoriten entfernen' : 'Zu Favoriten hinzufügen',
+        'aria-label': `Favorit: ${t.title}`, 'aria-pressed': String(fav),
+        onclick: () => toggleFav(t),
+      }, fav ? '★' : '☆'));
+    }
+    if (sortable) {
+      const i = siblings.indexOf(t);
+      const list = display.get('view') === 'list';
+      const move = (role, step, label, icon) => h('button', {
+        type: 'button', title: label, 'aria-label': `${t.title} ${label}`, dataset: fk(role),
+        disabled: !siblings[i + step], onclick: () => moveTile(t, step, siblings, inFav),
+      }, icon);
+      el.append(h('div', { class: 'move' },
+        move('up', -1, 'nach vorne', list ? '▲' : '◀'),
+        move('down', 1, 'nach hinten', list ? '▼' : '▶')));
     }
     return el;
   }
@@ -218,28 +273,75 @@
       .some((s) => (s || '').toLowerCase().includes(q));
   }
 
+  function groupByCategory(tiles) {
+    const groups = new Map();
+    for (const t of tiles) {
+      const name = t.category || (t.owner_id !== null ? 'Meine Kacheln' : 'Anwendungen');
+      if (!groups.has(name)) groups.set(name, []);
+      groups.get(name).push(t);
+    }
+    return groups;
+  }
+
+  function gridEl(tiles, inFav = false) {
+    const siblings = inFav ? tiles : tiles.filter(canEdit);
+    // role=list: Safari drops the list meaning when the bullets are hidden.
+    return h('ul', { class: 'grid', role: 'list' }, tiles.map((t) => tileEl(t, siblings, inFav)));
+  }
+
+  // Which list sections are folded, per browser.
+  const FOLD_KEY = 'azulejo.folded';
+  const folded = new Set((localStorage.getItem(FOLD_KEY) || '').split(',').filter(Boolean));
+
+  // List view: a heading with a button that folds the section.
+  function foldEl(key, label, count, searching, body) {
+    const open = searching || !folded.has(key);
+    const box = h('div', { id: `fold-${key}`, hidden: !open }, body);
+    const btn = h('button', {
+      type: 'button', class: 'fold', 'aria-expanded': String(open), 'aria-controls': box.id, dataset: { fk: `fold:${key}` },
+      onclick: () => {
+        box.hidden = !box.hidden;
+        btn.setAttribute('aria-expanded', String(!box.hidden));
+        if (searching) return;
+        if (box.hidden) folded.add(key); else folded.delete(key);
+        localStorage.setItem(FOLD_KEY, [...folded].join(','));
+      },
+    }, label, h('span', { class: 'count' }, h('span', { class: 'sr-only' }, ', Einträge: '), count));
+    return h('section', { class: 'section' }, h('h2', {}, btn), box);
+  }
+
   function renderTiles() {
+    keepFocus($('#tiles'), drawTiles, () => $('#tiles .open') || $('#content'));
+  }
+
+  function drawTiles() {
     const root = $('#tiles');
     root.replaceChildren();
     const q = $('#search').value.trim().toLowerCase();
     const tiles = state.data.tiles.filter((t) => matches(t, q));
     const byId = new Map(tiles.map((t) => [t.id, t]));
     const favs = (state.data.favorites || []).map((id) => byId.get(id)).filter(Boolean);
-    if (favs.length) {
-      root.append(h('section', { class: 'section fav' },
-        h('h2', {}, '★ Favoriten'),
-        h('div', { class: 'grid' }, favs.map((t) => tileEl(t, true)))));
-    }
-    const sections = new Map();
-    for (const t of tiles) {
-      const name = t.category || (t.owner_id !== null ? 'Meine Kacheln' : 'Anwendungen');
-      if (!sections.has(name)) sections.set(name, []);
-      sections.get(name).push(t);
-    }
-    for (const [name, list] of sections) {
-      root.append(h('section', { class: 'section' },
-        h('h2', {}, name),
-        h('div', { class: 'grid' }, list.map((t) => tileEl(t)))));
+    if (display.get('view') === 'list') {
+      if (favs.length) root.append(foldEl('fav', 'Favoriten', favs.length, !!q, gridEl(favs, true)));
+      const parts = [
+        ['shared', 'Freigegeben', tiles.filter((t) => t.owner_id === null)],
+        ['own', 'Eigene', tiles.filter((t) => t.owner_id !== null)],
+      ];
+      for (const [key, label, list] of parts) {
+        if (!list.length) continue;
+        const groups = groupByCategory(list);
+        const body = [...groups].map(([name, items]) => [
+          groups.size > 1 || items[0].category ? h('h3', {}, name) : null, gridEl(items)]);
+        root.append(foldEl(key, label, list.length, !!q, body.flat()));
+      }
+    } else {
+      if (favs.length) {
+        root.append(h('section', { class: 'section fav' },
+          h('h2', {}, h('span', { 'aria-hidden': 'true' }, '★ '), 'Favoriten'), gridEl(favs, true)));
+      }
+      for (const [name, list] of groupByCategory(tiles)) {
+        root.append(h('section', { class: 'section' }, h('h2', {}, name), gridEl(list)));
+      }
     }
     const empty = $('#empty');
     empty.hidden = tiles.length > 0;
@@ -286,7 +388,14 @@
     $('.search').style.visibility = state.view === 'tiles' ? '' : 'hidden';
   }
 
-  $('#search').addEventListener('input', renderTiles);
+  $('#search').addEventListener('input', () => {
+    renderTiles();
+    clearTimeout(announce.timer);
+    announce.timer = setTimeout(() => {
+      const ids = new Set($$('#tiles .tile').map((x) => x.dataset.id));
+      announce($('#search').value.trim() && ids.size ? `${ids.size} Treffer` : $('#empty').hidden ? '' : $('#empty').textContent);
+    }, 600);
+  });
   document.addEventListener('keydown', (e) => {
     if (e.key === '/' && document.activeElement.tagName !== 'INPUT' && !$('dialog[open]')) {
       e.preventDefault();
@@ -296,7 +405,7 @@
 
   // ---------- drag to reorder ----------
   let dragEl = null;
-  function wireDrag(el) {
+  function wireDrag(el, inFav) {
     el.addEventListener('dragstart', (e) => {
       dragEl = el;
       el.classList.add('dragging');
@@ -318,17 +427,8 @@
       el.classList.remove('drop-target');
       if (!dragEl || dragEl === el || dragEl.parentNode !== el.parentNode) return;
       const kids = [...el.parentNode.children];
-      if (kids.indexOf(dragEl) < kids.indexOf(el)) el.after(dragEl); else el.before(dragEl);
-      if (el.closest('.section.fav')) {
-        await saveFavOrder($$('#tiles .section.fav .tile').map((x) => Number(x.dataset.id)));
-        return;
-      }
-      // Save the order of all editable tiles as they appear now.
-      const ids = $$('#tiles .section:not(.fav) .tile.editable').map((x) => Number(x.dataset.id));
-      try {
-        await api('POST', '/api/tiles/order', ids);
-        await load();
-      } catch (err) { toast(err.message); }
+      const after = kids.indexOf(dragEl) < kids.indexOf(el);
+      await reorder(Number(dragEl.dataset.id), Number(el.dataset.id), after, inFav);
     });
   }
 
@@ -339,13 +439,11 @@
   });
 
   // user menu
-  const menuList = $('#user-menu-list');
-  $('#user-btn').addEventListener('click', (e) => {
-    e.stopPropagation();
-    menuList.hidden = !menuList.hidden;
-    $('#user-btn').setAttribute('aria-expanded', String(!menuList.hidden));
+  const toggleMenu = disclosure($('#user-btn'), $('#user-menu-list'));
+  $('#user-menu-list').addEventListener('click', () => {
+    toggleMenu(false);
+    $('#user-btn').focus(); // dialogs give the focus back to it when they close
   });
-  document.addEventListener('click', () => { menuList.hidden = true; });
 
   document.addEventListener('click', async (e) => {
     const b = e.target.closest('[data-action]');
@@ -354,15 +452,16 @@
     switch (act) {
       case 'add-tile': openTileEditor(null); break;
       case 'edit-mode':
-        state.view = 'tiles'; state.editMode = true; showView(); renderUser(); renderTiles(); break;
-      case 'edit-done': state.editMode = false; renderUser(); renderTiles(); break;
-      case 'admin': state.view = 'admin'; state.editMode = false; renderUser(); showView(); loadAdmin(); break;
-      case 'admin-close': state.view = 'tiles'; showView(); load(); break;
+        state.view = 'tiles'; state.editMode = true; showView(); renderUser(); renderTiles(); $('#edit-bar').focus(); break;
+      case 'edit-done': state.editMode = false; renderUser(); renderTiles(); $('#user-btn').focus(); break;
+      case 'admin': state.view = 'admin'; state.editMode = false; renderUser(); showView(); $('#admin-title').focus(); loadAdmin(); break;
+      case 'admin-close': state.view = 'tiles'; showView(); $('#user-btn').focus(); load(); break;
       case 'password': openPassword(); break;
       case 'logout':
         await api('POST', '/api/logout');
         state.view = 'tiles';
         await load();
+        $('#login-btn').focus();
         toast('Abgemeldet.');
         break;
       case 'user-new': openUserEditor(null); break;
@@ -388,6 +487,7 @@
       await api('POST', '/api/login', { username: f.username.value, password: f.password.value });
       $('#dlg-login').close();
       await load();
+      $('#user-btn').focus();
     } catch (err) { showErr(f, err.message); }
   });
 
@@ -565,10 +665,26 @@
   });
 
   // ---------- admin ----------
-  $$('.tabs button').forEach((b) => b.addEventListener('click', () => {
-    $$('.tabs button').forEach((x) => x.classList.toggle('active', x === b));
-    $$('.tab').forEach((t) => { t.hidden = t.id !== 'tab-' + b.dataset.tab; });
-  }));
+  const tabs = $$('.tabs button');
+  function selectTab(b) {
+    for (const x of tabs) {
+      x.classList.toggle('active', x === b);
+      x.setAttribute('aria-selected', String(x === b));
+      x.tabIndex = x === b ? 0 : -1;
+      $('#tab-' + x.dataset.tab).hidden = x !== b;
+    }
+  }
+  tabs.forEach((b, i) => {
+    b.addEventListener('click', () => selectTab(b));
+    b.addEventListener('keydown', (e) => {
+      const to = { ArrowRight: i + 1, ArrowLeft: i - 1 + tabs.length, Home: 0, End: tabs.length - 1 }[e.key];
+      if (to === undefined) return;
+      e.preventDefault();
+      const next = tabs[to % tabs.length];
+      selectTab(next);
+      next.focus();
+    });
+  });
 
   async function loadAdmin() {
     try {
@@ -586,19 +702,31 @@
     return g ? g.name : '?';
   }
 
+  // "Bearbeiten" button of a table row, named after the row for screen readers.
+  function rowButton(kind, item, title, open) {
+    return h('td', { class: 'r' }, h('button', {
+      class: 'btn small', type: 'button', 'aria-label': `Bearbeiten: ${title}`, dataset: { fk: `${kind}:${item.id}` },
+      onclick: () => open(item),
+    }, 'Bearbeiten'));
+  }
+
   function renderAdmin() {
+    keepFocus($('#admin'), drawAdmin, () => $('.tabs button.active'));
+  }
+
+  function drawAdmin() {
     $('#user-rows').replaceChildren(...state.users.map((u) => h('tr', {},
       h('td', {}, h('strong', {}, u.username), u.disabled ? h('span', { class: 'pill warn' }, 'gesperrt') : null),
       h('td', {}, u.display_name || '', u.email ? h('div', { class: 'hint' }, u.email) : null),
       h('td', {}, u.source === 'oidc' ? 'SSO' : 'lokal'),
       h('td', {}, (u.group_names || []).map((n) => h('span', { class: 'pill' }, n))),
       h('td', {}, u.is_admin ? 'Admin' : 'Benutzer'),
-      h('td', { class: 'r' }, h('button', { class: 'btn small', type: 'button', onclick: () => openUserEditor(u) }, 'Bearbeiten')))));
+      rowButton('user', u, u.username, openUserEditor))));
 
     $('#group-rows').replaceChildren(...(state.data.groups || []).map((g) => h('tr', {},
       h('td', {}, h('strong', {}, g.name)),
       h('td', {}, g.description),
-      h('td', { class: 'r' }, h('button', { class: 'btn small', type: 'button', onclick: () => openGroupEditor(g) }, 'Bearbeiten')))));
+      rowButton('group', g, g.name, openGroupEditor))));
 
     const vis = { public: 'Alle', users: 'Angemeldete' };
     $('#shared-rows').replaceChildren(...state.adminTiles.map((t) => h('tr', {},
@@ -608,7 +736,7 @@
         ? (t.groups.length ? t.groups.map((id) => h('span', { class: 'pill' }, groupName(id))) : h('span', { class: 'pill warn' }, 'keine Gruppe'))
         : vis[t.visibility]),
       h('td', {}, [t.internal_url ? 'intern' : null, t.external_url ? 'extern' : null].filter(Boolean).join(' + ')),
-      h('td', { class: 'r' }, h('button', { class: 'btn small', type: 'button', onclick: () => openTileEditor(t) }, 'Bearbeiten')))));
+      rowButton('tile', t, t.title, (x) => openTileEditor(x)))));
   }
 
   let editingUser = null;
