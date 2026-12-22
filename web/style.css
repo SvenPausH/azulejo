@@ -315,6 +315,8 @@ a.chip:hover { border-color: var(--blue-2); color: var(--blue); }
 [data-contrast=high][data-view=list] .tile:first-child { border-top-width: 0; }
 [data-contrast=high] .chip.active { background: var(--blue); color: var(--on-accent); border-color: var(--blue); }
 [data-contrast=high] :is(.menu-list button, .fold, .btn, .open):hover { text-decoration: underline; }
+/* Many logos are dark, so they get a white plate on the black background. */
+[data-contrast=high][data-theme=dark] :is(.tile .logo:not(.letter), .logo-preview:has(img), .icon-results img, .mini-logo) { background: #fff; padding: 4px; }
 [data-contrast=high] .pill { border: 1px solid currentColor; }
 [data-contrast=high] :is(input, select):focus, [data-contrast=high] :is(button, a):focus-visible { outline-width: 4px; }
 [data-contrast=high] .tile .open:focus-visible { outline: none; }

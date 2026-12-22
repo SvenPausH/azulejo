@@ -5,6 +5,15 @@ One Docker container, no separate web server, no database server.
 
 *Azulejo* is the Portuguese word for the painted ceramic tiles you see on walls in Lisbon and Porto.
 
+![Tile view with favorites and categories](docs/screenshots/tiles.png)
+
+<p>
+  <img src="docs/screenshots/phone-tiles.png" width="32%" alt="Phone, away from home: internal links are inactive, tiles with only an internal address are greyed out">
+  <img src="docs/screenshots/phone-list.png" width="32%" alt="Phone, list view">
+</p>
+
+More pictures: [display settings](#display-and-accessibility), [tile editor](#tiles). The user interface is in German.
+
 ## Features
 
 - **Tiles** with logo, name, description, category and accent color. Responsive grid for desktop and phone.
@@ -57,6 +66,36 @@ Or set `AZULEJO_RESET_ADMIN=true` and restart: the admin gets `AZULEJO_ADMIN_PAS
 Both ways make the account an unlocked local admin again (it is re-created if it was deleted) and log out its sessions. Nothing else is changed.
 
 The container runs as user `65532`. With a bind mount instead of a named volume, run `chown -R 65532:65532 ./data` first.
+
+## Usage
+
+### Tiles
+
+After login, open the menu behind your name: *Kachel hinzufügen* adds a tile, *Bearbeiten* starts the edit mode. There, click a tile to change it, and sort by dragging or with the arrow buttons. Admins decide in the same editor whether a tile is shared and who can see it.
+
+![Tile editor](docs/screenshots/editor.png)
+
+### Display and accessibility
+
+The *Darstellung* button in the header opens the display settings. They are stored in the browser, so they also work without login and can differ per device.
+
+| Setting | Choices |
+|---|---|
+| Colors (*Farben*) | *Automatisch* follows the system: light or dark, and high contrast if the system asks for more contrast. *Hell* (light), *Dunkel* (dark). *Starker Kontrast* (high contrast): black on white or white on black, depending on whether the system is light or dark. |
+| Size (*Größe*) | *Normal*, *Groß* (large), *Sehr groß* (extra large). Text and logos grow with the tiles. |
+| View (*Ansicht*) | *Kacheln* (tiles) or *Liste* (list) with foldable sections. |
+
+![Display settings](docs/screenshots/display-settings.png)
+
+| List view | High contrast, large |
+|---|---|
+| ![List view](docs/screenshots/list.png) | ![High contrast with large tiles](docs/screenshots/high-contrast.png) |
+
+| Dark |
+|---|
+| ![Dark mode](docs/screenshots/dark.png) |
+
+Keyboard: <kbd>Tab</kbd> moves through everything, <kbd>/</kbd> jumps to the search, <kbd>Esc</kbd> closes menus and dialogs, and the arrow keys switch the tabs in the administration.
 
 ## Configuration
 

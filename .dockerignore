@@ -2,4 +2,5 @@
 .github
 data
 *.md
+docs
 docker-compose.yml
