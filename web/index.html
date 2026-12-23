@@ -88,15 +88,34 @@
   </div>
   <div class="tab" id="tab-users" role="tabpanel" aria-labelledby="tabbtn-users">
     <div class="tab-actions"><button class="btn primary" type="button" data-action="user-new"><span aria-hidden="true">＋</span> Benutzer</button></div>
-    <div class="table-wrap"><table class="list"><thead><tr><th>Benutzer</th><th>Name</th><th>Herkunft</th><th>Gruppen</th><th>Rolle</th><th><span class="sr-only">Aktion</span></th></tr></thead><tbody id="user-rows"></tbody></table></div>
+    <div class="filters" role="search" aria-label="Benutzer filtern" data-list="users">
+      <label class="q">Suchen<input type="search" name="q" autocomplete="off" placeholder="Name, E-Mail, Gruppe"></label>
+      <label>Herkunft<select name="source"><option value="">Alle</option><option value="lokal">lokal</option><option value="SSO">SSO</option><option value="lokal + SSO">lokal + SSO</option></select></label>
+      <label>Gruppe<select name="group"><option value="">Alle</option></select></label>
+      <label>Rolle<select name="role"><option value="">Alle</option><option value="admin">Admin</option><option value="user">Benutzer</option></select></label>
+      <label>Status<select name="status"><option value="">Alle</option><option value="active">aktiv</option><option value="disabled">gesperrt</option></select></label>
+      <div class="filter-info"><span class="count"></span><button class="btn small" type="button" data-reset hidden>Zurücksetzen</button></div>
+    </div>
+    <div class="table-wrap"><table class="list"><thead><tr><th><button type="button" class="sort" data-sort="username">Benutzer</button></th><th><button type="button" class="sort" data-sort="name">Name</button></th><th><button type="button" class="sort" data-sort="source">Herkunft</button></th><th><button type="button" class="sort" data-sort="groups">Gruppen</button></th><th><button type="button" class="sort" data-sort="role">Rolle</button></th><th><span class="sr-only">Aktion</span></th></tr></thead><tbody id="user-rows"></tbody></table></div>
   </div>
   <div class="tab" id="tab-groups" role="tabpanel" aria-labelledby="tabbtn-groups" hidden>
     <div class="tab-actions"><button class="btn primary" type="button" data-action="group-new"><span aria-hidden="true">＋</span> Gruppe</button></div>
-    <div class="table-wrap"><table class="list"><thead><tr><th>Gruppe</th><th>Beschreibung</th><th><span class="sr-only">Aktion</span></th></tr></thead><tbody id="group-rows"></tbody></table></div>
+    <div class="filters" role="search" aria-label="Gruppen filtern" data-list="groups">
+      <label class="q">Suchen<input type="search" name="q" autocomplete="off" placeholder="Name, Beschreibung"></label>
+      <div class="filter-info"><span class="count"></span><button class="btn small" type="button" data-reset hidden>Zurücksetzen</button></div>
+    </div>
+    <div class="table-wrap"><table class="list"><thead><tr><th><button type="button" class="sort" data-sort="name">Gruppe</button></th><th><button type="button" class="sort" data-sort="description">Beschreibung</button></th><th><span class="sr-only">Aktion</span></th></tr></thead><tbody id="group-rows"></tbody></table></div>
   </div>
   <div class="tab" id="tab-shared" role="tabpanel" aria-labelledby="tabbtn-shared" hidden>
     <div class="tab-actions"><button class="btn primary" type="button" data-action="shared-new"><span aria-hidden="true">＋</span> Freigegebene Kachel</button></div>
-    <div class="table-wrap"><table class="list"><thead><tr><th>Kachel</th><th>Kategorie</th><th>Sichtbar für</th><th>Adressen</th><th><span class="sr-only">Aktion</span></th></tr></thead><tbody id="shared-rows"></tbody></table></div>
+    <div class="filters" role="search" aria-label="Freigegebene Kacheln filtern" data-list="shared">
+      <label class="q">Suchen<input type="search" name="q" autocomplete="off" placeholder="Name, Kategorie, Adresse"></label>
+      <label>Kategorie<select name="category"><option value="">Alle</option></select></label>
+      <label>Sichtbar für<select name="visible"><option value="">Alle</option></select></label>
+      <label>Adressen<select name="urls"><option value="">Alle</option><option value="intern + extern">intern + extern</option><option value="intern">nur intern</option><option value="extern">nur extern</option></select></label>
+      <div class="filter-info"><span class="count"></span><button class="btn small" type="button" data-reset hidden>Zurücksetzen</button></div>
+    </div>
+    <div class="table-wrap"><table class="list"><thead><tr><th><button type="button" class="sort" data-sort="title">Kachel</button></th><th><button type="button" class="sort" data-sort="category">Kategorie</button></th><th><button type="button" class="sort" data-sort="visible">Sichtbar für</button></th><th><button type="button" class="sort" data-sort="urls">Adressen</button></th><th><span class="sr-only">Aktion</span></th></tr></thead><tbody id="shared-rows"></tbody></table></div>
   </div>
 </section>
 </main>
