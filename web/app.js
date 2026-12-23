@@ -415,7 +415,7 @@
   document.addEventListener('keydown', (e) => {
     if (e.key === '/' && document.activeElement.tagName !== 'INPUT' && !$('dialog[open]')) {
       e.preventDefault();
-      $('#search').focus();
+      (state.view === 'admin' ? $('.tab:not([hidden]) [name=q]') : $('#search')).focus();
     }
   });
 
@@ -730,29 +730,163 @@
     keepFocus($('#admin'), drawAdmin, () => $('.tabs button.active'));
   }
 
+  const collator = new Intl.Collator('de', { numeric: true, sensitivity: 'base' });
+  const VISIBLE = { public: 'Alle', users: 'Angemeldete' };
+  const sourceName = (u) => (u.source === 'oidc' ? 'SSO' : u.sso_linked ? 'lokal + SSO' : 'lokal');
+  const urlKinds = (t) => [t.internal_url ? 'intern' : null, t.external_url ? 'extern' : null].filter(Boolean).join(' + ');
+  const tileGroupNames = (t) => (t.visibility === 'groups' ? t.groups.map(groupName) : []);
+  const groupOptions = () => (state.data.groups || []).map((g) => [`g${g.id}`, g.name]);
+  const inGroup = (groups, v) => (v === 'none' ? !groups.length : groups.includes(Number(v.slice(1))));
+
+  // The three tables of the administration.
+  //   text:    what the search field looks at
+  //   filters: one test per <select>, called with the chosen value
+  //   options: choices of a <select> that depend on the data
+  //   sorts:   the value a column is sorted by
+  //   sort:    the order at the start, null keeps the order of the portal
+  const adminLists = {
+    users: {
+      items: () => state.users,
+      text: (u) => [u.username, u.display_name, u.email, ...(u.group_names || [])],
+      filters: {
+        source: (u, v) => sourceName(u) === v,
+        group: (u, v) => inGroup(u.groups || [], v),
+        role: (u, v) => u.is_admin === (v === 'admin'),
+        status: (u, v) => u.disabled === (v === 'disabled'),
+      },
+      options: { group: () => [...groupOptions(), ['none', 'ohne Gruppe']] },
+      sorts: {
+        username: (u) => u.username,
+        name: (u) => u.display_name || u.email,
+        source: sourceName,
+        groups: (u) => (u.group_names || []).join(', '),
+        role: (u) => (u.is_admin ? 'Admin' : 'Benutzer'),
+      },
+      sort: { key: 'username', desc: false },
+      row: (u) => h('tr', {},
+        h('td', {}, h('strong', {}, u.username), u.disabled ? h('span', { class: 'pill warn' }, 'gesperrt') : null),
+        h('td', {}, u.display_name || '', u.email ? h('div', { class: 'hint' }, u.email) : null),
+        h('td', {}, sourceName(u)),
+        h('td', {}, (u.group_names || []).map((n) => h('span', { class: 'pill' }, n))),
+        h('td', {}, u.is_admin ? 'Admin' : 'Benutzer'),
+        rowButton('user', u, u.username, openUserEditor)),
+    },
+    groups: {
+      items: () => state.data.groups || [],
+      text: (g) => [g.name, g.description],
+      filters: {},
+      options: {},
+      sorts: { name: (g) => g.name, description: (g) => g.description },
+      sort: { key: 'name', desc: false },
+      row: (g) => h('tr', {},
+        h('td', {}, h('strong', {}, g.name)),
+        h('td', {}, g.description),
+        rowButton('group', g, g.name, openGroupEditor)),
+    },
+    shared: {
+      items: () => state.adminTiles,
+      text: (t) => [t.title, t.description, t.category, t.internal_url, t.external_url, ...tileGroupNames(t)],
+      filters: {
+        category: (t, v) => (v === 'none' ? !t.category : t.category === v.slice(1)),
+        visible: (t, v) => (v in VISIBLE ? t.visibility === v : t.visibility === 'groups' && inGroup(t.groups, v)),
+        urls: (t, v) => urlKinds(t) === v,
+      },
+      options: {
+        // "=" keeps a category that is called "none" apart from "ohne Kategorie".
+        category: () => [...new Set(state.adminTiles.map((t) => t.category).filter(Boolean))]
+          .sort(collator.compare).map((c) => [`=${c}`, c]).concat([['none', 'ohne Kategorie']]),
+        visible: () => [['public', 'Alle, auch ohne Anmeldung'], ['users', 'Alle Angemeldeten'],
+          ...groupOptions().map(([v, name]) => [v, `Gruppe: ${name}`]), ['none', 'keine Gruppe']],
+      },
+      sorts: {
+        title: (t) => t.title,
+        category: (t) => t.category,
+        visible: (t) => VISIBLE[t.visibility] || tileGroupNames(t).sort(collator.compare).join(', '),
+        urls: urlKinds,
+      },
+      sort: null,
+      row: (t) => h('tr', {},
+        h('td', {}, t.icon ? h('img', { class: 'mini-logo', src: t.icon, alt: '' }) : null, h('strong', {}, t.title)),
+        h('td', {}, t.category),
+        h('td', {}, t.visibility === 'groups'
+          ? (t.groups.length ? tileGroupNames(t).map((n) => h('span', { class: 'pill' }, n)) : h('span', { class: 'pill warn' }, 'keine Gruppe'))
+          : VISIBLE[t.visibility]),
+        h('td', {}, urlKinds(t)),
+        rowButton('tile', t, t.title, (x) => openTileEditor(x))),
+    },
+  };
+
+  // Sorts by a column. Empty values always come last.
+  function sortItems(items, value, desc) {
+    return [...items].sort((a, b) => {
+      const x = value(a) || '', y = value(b) || '';
+      if (!x || !y) return (x ? 0 : 1) - (y ? 0 : 1);
+      return collator.compare(x, y) * (desc ? -1 : 1);
+    });
+  }
+
   function drawAdmin() {
-    $('#user-rows').replaceChildren(...state.users.map((u) => h('tr', {},
-      h('td', {}, h('strong', {}, u.username), u.disabled ? h('span', { class: 'pill warn' }, 'gesperrt') : null),
-      h('td', {}, u.display_name || '', u.email ? h('div', { class: 'hint' }, u.email) : null),
-      h('td', {}, u.source === 'oidc' ? 'SSO' : u.sso_linked ? 'lokal + SSO' : 'lokal'),
-      h('td', {}, (u.group_names || []).map((n) => h('span', { class: 'pill' }, n))),
-      h('td', {}, u.is_admin ? 'Admin' : 'Benutzer'),
-      rowButton('user', u, u.username, openUserEditor))));
+    for (const [name, list] of Object.entries(adminLists)) {
+      for (const [field, options] of Object.entries(list.options)) {
+        const sel = $(`select[name=${field}]`, list.bar);
+        const chosen = sel.value;
+        sel.replaceChildren(sel.options[0], ...options().map(([value, label]) => h('option', { value }, label)));
+        sel.value = chosen;
+        if (sel.selectedIndex < 0) sel.value = ''; // the chosen group or category is gone
+      }
+      drawList(name);
+    }
+  }
 
-    $('#group-rows').replaceChildren(...(state.data.groups || []).map((g) => h('tr', {},
-      h('td', {}, h('strong', {}, g.name)),
-      h('td', {}, g.description),
-      rowButton('group', g, g.name, openGroupEditor))));
+  function drawList(name) {
+    const list = adminLists[name];
+    const words = list.bar.querySelector('[name=q]').value.toLowerCase().split(/\s+/).filter(Boolean);
+    const chosen = $$('select', list.bar).filter((s) => s.value);
+    const all = list.items();
+    let items = all.filter((x) => {
+      const text = list.text(x).join('\n').toLowerCase();
+      return words.every((w) => text.includes(w)) && chosen.every((s) => list.filters[s.name](x, s.value));
+    });
+    const { order } = list;
+    if (order) items = sortItems(items, list.sorts[order.key], order.desc);
 
-    const vis = { public: 'Alle', users: 'Angemeldete' };
-    $('#shared-rows').replaceChildren(...state.adminTiles.map((t) => h('tr', {},
-      h('td', {}, t.icon ? h('img', { class: 'mini-logo', src: t.icon, alt: '' }) : null, h('strong', {}, t.title)),
-      h('td', {}, t.category),
-      h('td', {}, t.visibility === 'groups'
-        ? (t.groups.length ? t.groups.map((id) => h('span', { class: 'pill' }, groupName(id))) : h('span', { class: 'pill warn' }, 'keine Gruppe'))
-        : vis[t.visibility]),
-      h('td', {}, [t.internal_url ? 'intern' : null, t.external_url ? 'extern' : null].filter(Boolean).join(' + ')),
-      rowButton('tile', t, t.title, (x) => openTileEditor(x)))));
+    for (const btn of $$('.sort', list.table)) {
+      const on = order && order.key === btn.dataset.sort;
+      if (on) btn.closest('th').setAttribute('aria-sort', order.desc ? 'descending' : 'ascending');
+      else btn.closest('th').removeAttribute('aria-sort');
+    }
+    $('tbody', list.table).replaceChildren(...(items.length ? items.map(list.row)
+      : [h('tr', {}, h('td', { class: 'none', colspan: $$('th', list.table).length },
+          all.length ? 'Nichts passt zum Filter.' : 'Noch keine Einträge.'))]));
+    const filtered = words.length || chosen.length;
+    list.count = filtered ? `${items.length} von ${all.length}` : `${all.length} ${all.length === 1 ? 'Eintrag' : 'Einträge'}`;
+    $('.count', list.bar).textContent = list.count;
+    $('[data-reset]', list.bar).hidden = !filtered && order === list.sort;
+  }
+
+  for (const [name, list] of Object.entries(adminLists)) {
+    list.bar = $(`.filters[data-list=${name}]`);
+    list.table = $(`#tab-${name} table`);
+    list.order = list.sort;
+    list.bar.addEventListener('input', () => {
+      drawList(name);
+      clearTimeout(announce.timer);
+      announce.timer = setTimeout(() => announce(list.count), 600);
+    });
+    $('[data-reset]', list.bar).addEventListener('click', () => {
+      for (const el of $$('input, select', list.bar)) el.value = '';
+      list.order = list.sort;
+      drawList(name);
+      $('[name=q]', list.bar).focus();
+      announce(list.count);
+    });
+    $('thead', list.table).addEventListener('click', (e) => {
+      const btn = e.target.closest('.sort');
+      if (!btn) return;
+      const key = btn.dataset.sort;
+      list.order = { key, desc: !!list.order && list.order.key === key && !list.order.desc };
+      drawList(name);
+    });
   }
 
   let editingUser = null;

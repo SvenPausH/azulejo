@@ -27,6 +27,7 @@ More pictures: [display settings](#display-and-accessibility), [tile editor](#ti
   - view: tiles, or a compact list with foldable sections (favorites, shared, own).
 - **Accessibility**: everything works with the keyboard, including sorting, and is labelled for screen readers. Respects the system settings for reduced motion and forced colors.
 - **Shared tiles** maintained by admins, visible to everyone, to all logged-in users, or only to selected **groups**.
+- **Administration** with search, filters and sortable columns for users, groups and shared tiles.
 - **Personal tiles**: every logged-in user can add their own.
 - **Favorites**: logged-in users star tiles; favorites appear at the top in their own order (drag or use the arrow buttons in edit mode).
 - **Internal and external address per tile.** Azulejo detects whether you are at home or outside:
@@ -112,7 +113,7 @@ The *Darstellung* button in the header opens the display settings. They are stor
 |---|
 | ![Dark mode](docs/screenshots/dark.png) |
 
-Keyboard: <kbd>Tab</kbd> moves through everything, <kbd>/</kbd> jumps to the search, <kbd>Esc</kbd> closes menus and dialogs, and the arrow keys switch the tabs in the administration.
+Keyboard: <kbd>Tab</kbd> moves through everything, <kbd>/</kbd> jumps to the search (in the administration to the search of the open tab), <kbd>Esc</kbd> closes menus and dialogs, and the arrow keys switch the tabs in the administration.
 
 ## Configuration
 
