@@ -33,11 +33,16 @@ type App struct {
 
 func main() {
 	healthcheck := flag.Bool("healthcheck", false, "check if the server answers and exit")
-	resetAdminFlag := flag.Bool("reset-admin", false, "reset the initial admin's password and exit (docker exec azulejo /azulejo -reset-admin)")
+	resetAdminFlag := flag.Bool("reset-admin", false, "reset the initial admin's password and exit")
 	backupFlag := flag.Bool("backup", false, "write a backup to the backup directory and exit")
 	listFlag := flag.Bool("list-backups", false, "list the local backups and exit")
 	restoreFlag := flag.String("restore", "", "restore a backup (name from -list-backups, or a path) and exit; AZULEJO_BACKUP_PASSPHRASE for an encrypted one")
+	versionFlag := flag.Bool("version", false, "print the version and exit")
 	flag.Parse()
+	if *versionFlag {
+		fmt.Println(version)
+		return
+	}
 	cfg := loadConfig()
 	if *healthcheck {
 		os.Exit(runHealthcheck(cfg))

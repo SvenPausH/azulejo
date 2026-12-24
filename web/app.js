@@ -1350,7 +1350,7 @@
   // ---------- start ----------
   const params = new URLSearchParams(location.search);
   if (params.get('error')) {
-    toast(params.get('error') === 'disabled' ? 'Dein Konto ist gesperrt.' : 'SSO-Anmeldung fehlgeschlagen. Details stehen im Container-Log.', 6000);
+    toast(params.get('error') === 'disabled' ? 'Dein Konto ist gesperrt.' : 'SSO-Anmeldung fehlgeschlagen. Details stehen im Log von Azulejo.', 6000);
     history.replaceState(null, '', '/');
   }
   load().catch((err) => toast(err.message));
