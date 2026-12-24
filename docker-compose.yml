@@ -8,6 +8,8 @@ services:
     volumes:
       - azulejo-data:/data
     environment:
+      # Time zone for the backup schedule
+      TZ: "Europe/Berlin"
       AZULEJO_TITLE: "Azulejo"
       # Public address, needed for SSO (redirect URL = BASE_URL/auth/oidc/callback)
       AZULEJO_BASE_URL: "https://portal.example.org"

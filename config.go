@@ -4,6 +4,7 @@ import (
 	"log"
 	"net/netip"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -14,6 +15,7 @@ import (
 type Config struct {
 	Listen      string
 	DataDir     string
+	BackupDir   string
 	BaseURL     string // public base URL, used for the OIDC redirect
 	Title       string
 	SessionTTL  time.Duration
@@ -111,6 +113,7 @@ func loadConfig() *Config {
 		AdminPass:   env("AZULEJO_ADMIN_PASSWORD", ""),
 		AllowSignup: false,
 	}
+	c.BackupDir = env("AZULEJO_BACKUP_DIR", filepath.Join(c.DataDir, "backups"))
 	days, err := strconv.Atoi(env("AZULEJO_SESSION_DAYS", "30"))
 	if err != nil || days < 1 {
 		days = 30

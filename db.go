@@ -8,6 +8,10 @@ import (
 	_ "modernc.org/sqlite"
 )
 
+// schemaVersion is stored in the database (PRAGMA user_version). Raise it with
+// every change of the schema: a backup from a newer version is not restored.
+const schemaVersion = 1
+
 const schema = `
 CREATE TABLE IF NOT EXISTS users (
 	id            INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -82,10 +86,26 @@ func openDB(dataDir string) (*sql.DB, error) {
 		return nil, err
 	}
 	db.SetMaxOpenConns(1) // SQLite: one writer, keeps things simple and safe
-	if _, err := db.Exec(schema); err != nil {
+	if err := migrate(db); err != nil {
 		return nil, fmt.Errorf("schema: %w", err)
 	}
 	return db, nil
+}
+
+// migrate brings a database to the current schema.
+func migrate(db *sql.DB) error {
+	var v int
+	if err := db.QueryRow(`PRAGMA user_version`).Scan(&v); err != nil {
+		return err
+	}
+	if _, err := db.Exec(schema); err != nil {
+		return err
+	}
+	if v >= schemaVersion {
+		return nil
+	}
+	_, err := db.Exec(fmt.Sprintf(`PRAGMA user_version = %d`, schemaVersion))
+	return err
 }
 
 type User struct {

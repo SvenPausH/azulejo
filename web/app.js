@@ -21,7 +21,7 @@
     return el;
   }
 
-  const state = { data: null, editMode: false, view: 'tiles', users: [], adminTiles: [] };
+  const state = { data: null, editMode: false, view: 'tiles', users: [], adminTiles: [], backup: null, serverFiles: [], serverError: '' };
 
   // ---------- API ----------
   async function api(method, url, body) {
@@ -34,7 +34,7 @@
     const res = await fetch(url, opt);
     let data = null;
     try { data = await res.json(); } catch { /* empty */ }
-    if (!res.ok) throw new Error((data && data.error) || `Fehler ${res.status}`);
+    if (!res.ok) throw Object.assign(new Error((data && data.error) || `Fehler ${res.status}`), { code: data && data.code });
     return data;
   }
 
@@ -376,6 +376,7 @@
     $('#login-btn').hidden = !!u;
     $('#user-menu').hidden = !u;
     $$('.admin-only').forEach((el) => { el.hidden = !(u && u.is_admin); });
+    $$('[data-backup-failed]').forEach((el) => { el.hidden = !state.data.backup_failed; });
     if (u) {
       const name = u.display_name || u.username;
       $('#user-name').textContent = name;
@@ -415,7 +416,7 @@
   document.addEventListener('keydown', (e) => {
     if (e.key === '/' && document.activeElement.tagName !== 'INPUT' && !$('dialog[open]')) {
       e.preventDefault();
-      (state.view === 'admin' ? $('.tab:not([hidden]) [name=q]') : $('#search')).focus();
+      (state.view === 'admin' ? $('.tab:not([hidden]) .filters [name=q]') : $('#search')).focus();
     }
   });
 
@@ -483,6 +484,9 @@
       case 'user-new': openUserEditor(null); break;
       case 'group-new': openGroupEditor(null); break;
       case 'shared-new': openTileEditor(null, true); break;
+      case 'backup-settings': openBackupSettings(); break;
+      case 'backup-server': openBackupServer(); break;
+      case 'backup-import': openRestore(null); break;
     }
   });
 
@@ -704,13 +708,16 @@
 
   async function loadAdmin() {
     try {
-      const [users, tiles] = await Promise.all([api('GET', '/api/admin/users'), api('GET', '/api/admin/tiles')]);
+      const [users, tiles, backup] = await Promise.all(
+        [api('GET', '/api/admin/users'), api('GET', '/api/admin/tiles'), api('GET', '/api/admin/backups')]);
       state.users = users;
+      state.backup = backup;
       state.adminTiles = tiles;
       const fresh = await api('GET', '/api/state');
       state.data.groups = fresh.groups;
       renderAdmin();
-    } catch (err) { toast(err.message); }
+    } catch (err) { toast(err.message); return; }
+    loadServerFiles(); // may take a while, the rest is already there
   }
 
   function groupName(id) {
@@ -718,12 +725,12 @@
     return g ? g.name : '?';
   }
 
-  // "Bearbeiten" button of a table row, named after the row for screen readers.
-  function rowButton(kind, item, title, open) {
+  // Button of a table row, named after the row for screen readers.
+  function rowButton(kind, item, title, open, label = 'Bearbeiten') {
     return h('td', { class: 'r' }, h('button', {
-      class: 'btn small', type: 'button', 'aria-label': `Bearbeiten: ${title}`, dataset: { fk: `${kind}:${item.id}` },
+      class: 'btn small', type: 'button', 'aria-label': `${label}: ${title}`, dataset: { fk: `${kind}:${item.id}` },
       onclick: () => open(item),
-    }, 'Bearbeiten'));
+    }, label));
   }
 
   function renderAdmin() {
@@ -731,6 +738,7 @@
   }
 
   const collator = new Intl.Collator('de', { numeric: true, sensitivity: 'base' });
+  const KINDS = { auto: 'automatisch', manual: 'manuell', safety: 'vor Wiederherstellung' };
   const VISIBLE = { public: 'Alle', users: 'Angemeldete' };
   const sourceName = (u) => (u.source === 'oidc' ? 'SSO' : u.sso_linked ? 'lokal + SSO' : 'lokal');
   const urlKinds = (t) => [t.internal_url ? 'intern' : null, t.external_url ? 'extern' : null].filter(Boolean).join(' + ');
@@ -814,6 +822,20 @@
         h('td', {}, urlKinds(t)),
         rowButton('tile', t, t.title, (x) => openTileEditor(x))),
     },
+    backups: {
+      items: allBackups,
+      text: (b) => [when(b.created), b.name],
+      filters: { kind: (b, v) => b.kind === v, place: (b, v) => b[v] },
+      options: {},
+      sorts: { created: (b) => b.name, kind: (b) => KINDS[b.kind], place: placeNames, size: (b) => String(b.size) },
+      sort: { key: 'created', desc: true },
+      row: (b) => h('tr', {},
+        h('td', {}, h('strong', {}, when(b.created))),
+        h('td', {}, KINDS[b.kind], b.encrypted ? h('span', { class: 'pill' }, 'verschlüsselt') : null),
+        h('td', {}, b.local ? h('span', { class: 'pill' }, 'lokal') : null, b.server ? h('span', { class: 'pill' }, 'Server') : null),
+        h('td', {}, fileSize(b.size)),
+        rowButton('backup', { ...b, id: b.name }, when(b.created), openBackupDialog, 'Öffnen')),
+    },
   };
 
   // Sorts by a column. Empty values always come last.
@@ -826,6 +848,7 @@
   }
 
   function drawAdmin() {
+    drawBackupStatus();
     for (const [name, list] of Object.entries(adminLists)) {
       for (const [field, options] of Object.entries(list.options)) {
         const sel = $(`select[name=${field}]`, list.bar);
@@ -965,18 +988,316 @@
   // Two-step delete without a browser confirm() dialog.
   function confirmButton(sel, action, formSel) {
     const btn = $(sel);
+    const label = btn.textContent;
     btn.addEventListener('click', async () => {
       if (btn.dataset.confirm !== '1') {
         btn.dataset.confirm = '1';
         btn.textContent = 'Wirklich löschen?';
-        setTimeout(() => { btn.dataset.confirm = ''; btn.textContent = 'Löschen'; }, 4000);
+        setTimeout(() => { btn.dataset.confirm = ''; btn.textContent = label; }, 4000);
         return;
       }
       btn.dataset.confirm = '';
-      btn.textContent = 'Löschen';
+      btn.textContent = label;
       try { await action(); } catch (err) { showErr($(formSel), err.message); }
     });
   }
+
+  // ---------- backups ----------
+  // Function declarations, because the table definitions above use them.
+  function when(iso) { return new Date(iso).toLocaleString('de', { dateStyle: 'medium', timeStyle: 'short' }); }
+  function fileSize(n) {
+    const [value, unit] = n < 1e6 ? [n / 1e3, 'kB'] : [n / 1e6, 'MB'];
+    return `${value.toLocaleString('de', { maximumFractionDigits: 1 })} ${unit}`;
+  }
+  function placeNames(b) { return [b.local && 'lokal', b.server && 'Server'].filter(Boolean).join(' + '); }
+
+  // Local backups and those on the server in one list; the name is the key.
+  function allBackups() {
+    const byName = new Map();
+    for (const b of (state.backup ? state.backup.files : [])) byName.set(b.name, { ...b, local: true, server: false });
+    for (const b of state.serverFiles) byName.set(b.name, { local: false, ...b, ...byName.get(b.name), server: true });
+    return [...byName.values()];
+  }
+
+  async function loadBackups() {
+    state.backup = await api('GET', '/api/admin/backups');
+    renderAdmin();
+    await load(); // the warning in the menu
+  }
+
+  async function loadServerFiles() {
+    state.serverError = '';
+    if (!state.backup.server.enabled) state.serverFiles = [];
+    else {
+      try {
+        state.serverFiles = await api('GET', '/api/admin/backups/server/files');
+      } catch (err) { state.serverFiles = []; state.serverError = err.message; }
+    }
+    renderAdmin();
+  }
+
+  // Disables a button while its action runs. The label says what happens.
+  async function busy(btn, label, action) {
+    const old = btn.textContent;
+    btn.disabled = true;
+    btn.textContent = label;
+    announce(label);
+    try { return await action(); } finally {
+      btn.disabled = false;
+      if (btn.textContent === label) btn.textContent = old;
+    }
+  }
+
+  function drawBackupStatus() {
+    const b = state.backup;
+    if (!b) return;
+    const st = b.state;
+    const bad = (msg) => h('div', { class: 'bad' }, msg);
+    const problem = state.serverError || st.upload_error;
+    const rows = [
+      ['Letzte Sicherung', [st.last_ok ? when(st.last_ok) : 'noch keine', st.error ? bad(`Fehlgeschlagen: ${st.error}`) : null]],
+      ['Nächste Sicherung', b.next ? when(b.next) : 'Automatik ausgeschaltet'],
+      ['Sicherungsserver', !b.server.enabled ? 'nicht eingerichtet'
+        : [`${b.server.host}: `, st.upload_ok ? `zuletzt übertragen ${when(st.upload_ok)}` : 'noch nichts übertragen',
+          st.pending && st.pending.length ? `, ${st.pending.length} noch offen (neuer Versuch stündlich)` : null,
+          problem ? bad(problem) : null]],
+    ];
+    let tip = '';
+    if (!b.server.enabled) tip = 'Die Sicherungen liegen nur auf diesem Gerät. Gegen einen Defekt des Datenträgers hilft erst eine Kopie auf einem Server oder ein Download.';
+    else if (!b.encrypt) tip = 'Die Sicherungen sind nicht verschlüsselt. Sie enthalten Benutzerdaten und Passwort-Hashes.';
+    $('#backup-status').replaceChildren(
+      h('dl', {}, rows.map(([k, v]) => [h('dt', {}, k), h('dd', {}, v)]).flat()),
+      tip ? h('p', { class: 'hint' }, tip) : '');
+  }
+
+  $('#backup-now').addEventListener('click', async (e) => {
+    try {
+      const res = await busy(e.target, 'Sichere…', () => api('POST', '/api/admin/backups'));
+      toast(res.upload_error ? `Lokal gesichert, aber nicht auf dem Server: ${res.upload_error}` : 'Sicherung erstellt und geprüft.', res.upload_error ? 10000 : 5000);
+    } catch (err) { toast(err.message, 10000); }
+    e.target.focus();
+    await loadAdmin();
+    await load();
+  });
+
+  // one backup
+  let backup = null;
+  const backupURL = (b) => `/api/admin/backups/files/${encodeURIComponent(b.name)}`;
+  function openBackupDialog(b) {
+    backup = b;
+    showErr($('#form-backup'), '');
+    $('#backup-title').textContent = `Sicherung vom ${when(b.created)}`;
+    $('#backup-info').textContent = [KINDS[b.kind], placeNames(b), fileSize(b.size), b.encrypted ? 'verschlüsselt' : 'nicht verschlüsselt'].join(' · ');
+    $('#backup-file').textContent = b.name;
+    $('#backup-download').href = backupURL(b);
+    $('#backup-upload').hidden = b.server || !b.local || !state.backup.server.enabled;
+    $('#backup-delete-local').hidden = !b.local;
+    $('#backup-delete-server').hidden = !b.server;
+    $('#dlg-backup').showModal();
+  }
+  $('#backup-restore').addEventListener('click', () => { $('#dlg-backup').close(); openRestore(backup); });
+  $('#backup-upload').addEventListener('click', async (e) => {
+    try {
+      await busy(e.target, 'Übertrage…', () => api('POST', `${backupURL(backup)}/upload`));
+      $('#dlg-backup').close();
+      toast('Auf den Server kopiert.');
+      await loadAdmin();
+    } catch (err) { showErr($('#form-backup'), err.message); }
+  });
+  for (const where of ['local', 'server']) {
+    confirmButton(`#backup-delete-${where}`, async () => {
+      await api('DELETE', `${backupURL(backup)}?where=${where}`);
+      $('#dlg-backup').close();
+      toast('Sicherung gelöscht.');
+      await loadAdmin();
+    }, '#form-backup');
+  }
+
+  // Restore in two steps: open and check the backup, then confirm.
+  let restore = { backup: null, token: '' };
+  function openRestore(b) {
+    const f = $('#form-restore');
+    f.reset();
+    showErr(f, '');
+    restore = { backup: b, token: '' };
+    $('#restore-title').textContent = b ? `Sicherung vom ${when(b.created)} wiederherstellen` : 'Sicherung importieren';
+    $('#restore-file').hidden = !!b;
+    f.file.required = !b;
+    $('#restore-pass').hidden = true;
+    $('#restore-summary').replaceChildren();
+    $('#restore-go').textContent = 'Weiter';
+    $('#dlg-restore').showModal();
+    if (b) openForRestore();
+  }
+
+  async function openForRestore() {
+    const f = $('#form-restore');
+    const current = restore;
+    showErr(f, '');
+    try {
+      const res = await busy($('#restore-go'), 'Prüfe…', () => {
+        if (current.backup) return api('POST', '/api/admin/backups/open', { name: current.backup.name, passphrase: f.passphrase.value });
+        const fd = new FormData();
+        fd.append('passphrase', f.passphrase.value); // before the file, see handleImport
+        fd.append('file', f.file.files[0]);
+        return api('POST', '/api/admin/backups/import', fd);
+      });
+      if (restore !== current || !$('#dlg-restore').open) return;
+      current.token = res.token;
+      $('#restore-file').hidden = true;
+      $('#restore-pass').hidden = true;
+      const row = (label, key) => h('tr', {}, h('th', { scope: 'row' }, label), h('td', {}, res.current[key]), h('td', {}, res.backup[key]));
+      $('#restore-summary').replaceChildren(
+        h('p', {}, `Die Sicherung vom ${when(res.backup.created)} ist in Ordnung (Azulejo ${res.backup.version}).`),
+        h('table', { class: 'compare' },
+          h('thead', {}, h('tr', {}, h('td', {}), h('th', { scope: 'col' }, 'Jetzt'), h('th', { scope: 'col' }, 'Danach'))),
+          h('tbody', {}, row('Benutzer', 'users'), row('Gruppen', 'groups'), row('Kacheln', 'tiles'))),
+        h('p', {}, 'Alle Änderungen seit der Sicherung gehen verloren. Der jetzige Stand wird vorher automatisch gesichert.'),
+        h('p', {}, 'Danach müssen sich alle neu anmelden. Es gelten die Passwörter aus der Sicherung.'));
+      $('#restore-go').textContent = 'Jetzt wiederherstellen';
+      $('#restore-go').focus();
+    } catch (err) {
+      if (restore !== current) return;
+      const ask = err.code === 'passphrase';
+      if (ask) $('#restore-pass').hidden = false;
+      showErr(f, err.message);
+      if (ask) f.passphrase.focus();
+    }
+  }
+
+  $('#form-restore').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    if ($('#restore-go').disabled) return;
+    if (!restore.token) { openForRestore(); return; }
+    try {
+      await busy($('#restore-go'), 'Stelle wieder her…', () => api('POST', '/api/admin/backups/restore', { token: restore.token }));
+      $('#dlg-restore').close();
+      await load();
+      $('#login-btn').focus();
+      toast('Wiederhergestellt. Bitte neu anmelden.', 10000);
+    } catch (err) { showErr(e.target, err.message); }
+  });
+
+  function setKeep(f, keep) { for (const k of ['daily', 'weekly', 'monthly']) f[k].value = keep[k]; }
+  function getKeep(f) { return { daily: Number(f.daily.value), weekly: Number(f.weekly.value), monthly: Number(f.monthly.value) }; }
+
+  // schedule, retention, encryption
+  function updatePassUI() {
+    const f = $('#form-backup-settings');
+    const has = state.backup.has_passphrase;
+    $('#backup-pass').hidden = !f.encrypt.checked;
+    f.passphrase.required = f.encrypt.checked && !has;
+    $('#backup-pass span').textContent = has ? 'Neue Passphrase (leer = unverändert)' : 'Passphrase (mindestens 12 Zeichen)';
+  }
+  function openBackupSettings() {
+    const f = $('#form-backup-settings');
+    const b = state.backup;
+    if (!b) return;
+    f.reset();
+    showErr(f, '');
+    f.enabled.checked = b.schedule.enabled;
+    f.weekday.value = b.schedule.weekday;
+    f.time.value = b.schedule.time;
+    $('#backup-zone').textContent = `Uhrzeit des Servers, dort ist es gerade ${b.now} Uhr (${b.zone}).`;
+    setKeep(f, b.keep);
+    f.encrypt.checked = b.encrypt;
+    updatePassUI();
+    $('#dlg-backup-settings').showModal();
+  }
+  $('#form-backup-settings').encrypt.addEventListener('change', updatePassUI);
+  $('#form-backup-settings').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const f = e.target;
+    try {
+      await api('PUT', '/api/admin/backups/settings', {
+        schedule: { enabled: f.enabled.checked, weekday: Number(f.weekday.value), time: f.time.value },
+        keep: getKeep(f), encrypt: f.encrypt.checked, passphrase: f.encrypt.checked ? f.passphrase.value : '',
+      });
+      $('#dlg-backup-settings').close();
+      await loadBackups();
+      toast('Gespeichert.');
+    } catch (err) { showErr(f, err.message); }
+  });
+
+  // backup server
+  function updateServerUI() {
+    const f = $('#form-backup-server');
+    const key = f.auth.value === 'key';
+    $('#server-key').hidden = !key;
+    $('#server-pass').hidden = key;
+    $('#server-pass span').textContent = state.backup.has_password ? 'Passwort (leer = unverändert)' : 'Passwort';
+    f.host.required = f.user.required = f.enabled.checked;
+    $('#server-save').textContent = f.enabled.checked ? 'Speichern und testen' : 'Speichern';
+  }
+  function openBackupServer() {
+    const f = $('#form-backup-server');
+    if (!state.backup) return;
+    const s = state.backup.server;
+    f.reset();
+    showErr(f, '');
+    $('#server-fingerprint').hidden = true;
+    for (const k of ['host', 'port', 'user', 'path', 'auth']) f[k].value = s[k];
+    f.enabled.checked = s.enabled;
+    f.public_key.value = state.backup.public_key;
+    setKeep(f, s.keep);
+    updateServerUI();
+    $('#dlg-backup-server').showModal();
+  }
+  $('#form-backup-server').addEventListener('change', updateServerUI);
+  $('#server-key-copy').addEventListener('click', async () => {
+    const field = $('#form-backup-server').public_key;
+    try {
+      await navigator.clipboard.writeText(field.value); // only with https
+      announce('Kopiert.');
+      $('#server-key-copy').textContent = 'Kopiert';
+      setTimeout(() => { $('#server-key-copy').textContent = 'Zeile kopieren'; }, 2000);
+    } catch { field.focus(); field.select(); }
+  });
+
+  async function testServer(accept) {
+    const f = $('#form-backup-server');
+    const box = $('#server-fingerprint');
+    box.hidden = true;
+    const res = await api('POST', '/api/admin/backups/server/test', { accept });
+    if (res.ok) {
+      $('#dlg-backup-server').close();
+      toast(`Verbindung in Ordnung. Sicherungen auf dem Server: ${res.files}`);
+      await loadAdmin();
+      return;
+    }
+    box.replaceChildren(
+      h('p', {}, h('strong', {}, res.changed ? 'Achtung: Der Server zeigt einen anderen Schlüssel als bisher.' : 'Ist das dein Server?')),
+      h('p', {}, res.changed
+        ? 'Das ist normal, wenn der Server neu installiert wurde. Sonst könnte sich jemand dazwischengeschaltet haben.'
+        : 'Vergleiche den Fingerabdruck einmal mit dem auf dem Server (ssh-keygen -lf /etc/ssh/ssh_host_…_key.pub).'),
+      h('p', {}, h('code', {}, `${res.type} ${res.fingerprint}`)),
+      h('button', {
+        class: 'btn', type: 'button',
+        onclick: async (e) => {
+          try { await busy(e.target, 'Teste…', () => testServer(res.fingerprint)); } catch (err) { showErr(f, err.message); }
+        },
+      }, 'Ja, diesem Schlüssel vertrauen'));
+    box.hidden = false;
+    $('button', box).focus();
+  }
+
+  $('#form-backup-server').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const f = e.target;
+    showErr(f, '');
+    const enabled = f.enabled.checked;
+    try {
+      await busy($('#server-save'), enabled ? 'Teste…' : 'Speichere…', async () => {
+        await api('PUT', '/api/admin/backups/server', {
+          enabled, host: f.host.value, port: Number(f.port.value) || 22, user: f.user.value, path: f.path.value,
+          auth: f.auth.value, password: f.auth.value === 'password' ? f.password.value : '', keep: getKeep(f),
+        });
+        await loadBackups();
+        if (enabled) await testServer('');
+        else { $('#dlg-backup-server').close(); await loadServerFiles(); toast('Gespeichert.'); }
+      });
+    } catch (err) { showErr(f, err.message); }
+  });
 
   // ---------- start ----------
   const params = new URLSearchParams(location.search);

@@ -54,7 +54,7 @@
       <div class="menu-list" id="user-menu-list" hidden>
         <button type="button" data-action="add-tile"><span aria-hidden="true">＋</span> Kachel hinzufügen</button>
         <button type="button" data-action="edit-mode"><span aria-hidden="true">✎</span> Bearbeiten</button>
-        <button type="button" data-action="admin" class="admin-only"><span aria-hidden="true">⚙</span> Verwaltung</button>
+        <button type="button" data-action="admin" class="admin-only"><span aria-hidden="true">⚙</span> Verwaltung <span class="pill warn" data-backup-failed hidden>Sicherung prüfen</span></button>
         <button type="button" data-action="password" id="pw-menu"><span aria-hidden="true">🔑</span> Passwort ändern</button>
         <hr>
         <button type="button" data-action="logout"><span aria-hidden="true">⎋</span> Abmelden</button>
@@ -85,6 +85,7 @@
     <button type="button" role="tab" id="tabbtn-users" aria-controls="tab-users" aria-selected="true" tabindex="0" data-tab="users" class="active">Benutzer</button>
     <button type="button" role="tab" id="tabbtn-groups" aria-controls="tab-groups" aria-selected="false" tabindex="-1" data-tab="groups">Gruppen</button>
     <button type="button" role="tab" id="tabbtn-shared" aria-controls="tab-shared" aria-selected="false" tabindex="-1" data-tab="shared">Freigegebene Kacheln</button>
+    <button type="button" role="tab" id="tabbtn-backups" aria-controls="tab-backups" aria-selected="false" tabindex="-1" data-tab="backups">Sicherung <span class="pill warn" data-backup-failed hidden><span aria-hidden="true">!</span><span class="sr-only">Problem</span></span></button>
   </div>
   <div class="tab" id="tab-users" role="tabpanel" aria-labelledby="tabbtn-users">
     <div class="tab-actions"><button class="btn primary" type="button" data-action="user-new"><span aria-hidden="true">＋</span> Benutzer</button></div>
@@ -116,6 +117,22 @@
       <div class="filter-info"><span class="count"></span><button class="btn small" type="button" data-reset hidden>Zurücksetzen</button></div>
     </div>
     <div class="table-wrap"><table class="list"><thead><tr><th><button type="button" class="sort" data-sort="title">Kachel</button></th><th><button type="button" class="sort" data-sort="category">Kategorie</button></th><th><button type="button" class="sort" data-sort="visible">Sichtbar für</button></th><th><button type="button" class="sort" data-sort="urls">Adressen</button></th><th><span class="sr-only">Aktion</span></th></tr></thead><tbody id="shared-rows"></tbody></table></div>
+  </div>
+  <div class="tab" id="tab-backups" role="tabpanel" aria-labelledby="tabbtn-backups" hidden>
+    <div class="backup-status" id="backup-status"></div>
+    <div class="tab-actions">
+      <button class="btn" type="button" data-action="backup-settings">Zeitplan und Löschregeln</button>
+      <button class="btn" type="button" data-action="backup-server">Sicherungsserver</button>
+      <button class="btn" type="button" data-action="backup-import">Importieren</button>
+      <button class="btn primary" type="button" id="backup-now">Jetzt sichern</button>
+    </div>
+    <div class="filters" role="search" aria-label="Sicherungen filtern" data-list="backups">
+      <label class="q">Suchen<input type="search" name="q" autocomplete="off" placeholder="Datum, Dateiname"></label>
+      <label>Art<select name="kind"><option value="">Alle</option><option value="auto">automatisch</option><option value="manual">manuell</option><option value="safety">vor Wiederherstellung</option></select></label>
+      <label>Ort<select name="place"><option value="">Alle</option><option value="local">lokal</option><option value="server">Server</option></select></label>
+      <div class="filter-info"><span class="count"></span><button class="btn small" type="button" data-reset hidden>Zurücksetzen</button></div>
+    </div>
+    <div class="table-wrap"><table class="list"><thead><tr><th><button type="button" class="sort" data-sort="created">Zeitpunkt</button></th><th><button type="button" class="sort" data-sort="kind">Art</button></th><th><button type="button" class="sort" data-sort="place">Ort</button></th><th><button type="button" class="sort" data-sort="size">Größe</button></th><th><span class="sr-only">Aktion</span></th></tr></thead><tbody></tbody></table></div>
   </div>
 </section>
 </main>
@@ -253,6 +270,110 @@
       <span class="grow"></span>
       <button class="btn" type="button" data-close>Abbrechen</button>
       <button class="btn primary" type="submit">Speichern</button>
+    </div>
+  </form>
+</dialog>
+
+<!-- One backup -->
+<dialog id="dlg-backup" class="dlg" aria-labelledby="backup-title">
+  <form method="dialog" id="form-backup">
+    <h2 id="backup-title">Sicherung</h2>
+    <p id="backup-info"></p>
+    <p class="hint file-name" id="backup-file"></p>
+    <div class="stack">
+      <button class="btn primary" type="button" id="backup-restore">Wiederherstellen…</button>
+      <a class="btn" id="backup-download" download>Herunterladen</a>
+      <button class="btn" type="button" id="backup-upload">Auf den Server kopieren</button>
+      <button class="btn danger" type="button" id="backup-delete-local">Lokal löschen</button>
+      <button class="btn danger" type="button" id="backup-delete-server">Auf dem Server löschen</button>
+    </div>
+    <p class="err" role="alert" hidden></p>
+    <div class="actions"><button class="btn" type="button" data-close>Schließen</button></div>
+  </form>
+</dialog>
+
+<!-- Restore: from the list or from a file -->
+<dialog id="dlg-restore" class="dlg" aria-labelledby="restore-title">
+  <form method="dialog" id="form-restore">
+    <h2 id="restore-title">Wiederherstellen</h2>
+    <label id="restore-file">Sicherungsdatei<input name="file" type="file" accept=".gz,.age"></label>
+    <label id="restore-pass">Passphrase der Sicherung<input name="passphrase" type="password" autocomplete="off"></label>
+    <div id="restore-summary" role="status"></div>
+    <p class="err" role="alert" hidden></p>
+    <div class="actions">
+      <button class="btn" type="button" data-close>Abbrechen</button>
+      <button class="btn primary" type="submit" id="restore-go">Weiter</button>
+    </div>
+  </form>
+</dialog>
+
+<!-- Backup schedule -->
+<dialog id="dlg-backup-settings" class="dlg" aria-labelledby="backup-settings-title">
+  <form method="dialog" id="form-backup-settings">
+    <h2 id="backup-settings-title">Zeitplan und Löschregeln</h2>
+    <label class="check"><input type="checkbox" name="enabled"> Automatisch sichern</label>
+    <div class="grid2">
+      <label>Wann<select name="weekday"><option value="-1">täglich</option><option value="1">montags</option><option value="2">dienstags</option><option value="3">mittwochs</option><option value="4">donnerstags</option><option value="5">freitags</option><option value="6">samstags</option><option value="0">sonntags</option></select></label>
+      <label>Uhrzeit<input name="time" type="time" required aria-describedby="backup-zone"></label>
+    </div>
+    <p class="hint" id="backup-zone"></p>
+    <fieldset>
+      <legend>Lokal behalten: je eine Sicherung der letzten</legend>
+      <div class="grid3 even">
+        <label>Tage<input name="daily" type="number" min="1" max="1000" required></label>
+        <label>Wochen<input name="weekly" type="number" min="0" max="1000" required></label>
+        <label>Monate<input name="monthly" type="number" min="0" max="1000" required></label>
+      </div>
+      <p class="hint">Alles andere wird nach der nächsten erfolgreichen Sicherung gelöscht. Manuelle Sicherungen bleiben, bis du sie löschst.</p>
+    </fieldset>
+    <fieldset>
+      <legend>Verschlüsselung</legend>
+      <label class="check"><input type="checkbox" name="encrypt"> Neue Sicherungen verschlüsseln</label>
+      <label id="backup-pass"><span></span><input name="passphrase" type="password" autocomplete="new-password" minlength="12"></label>
+      <p class="hint">Bewahre die Passphrase außerhalb dieses Geräts auf. Ohne sie ist eine verschlüsselte Sicherung verloren.</p>
+    </fieldset>
+    <p class="err" role="alert" hidden></p>
+    <div class="actions">
+      <button class="btn" type="button" data-close>Abbrechen</button>
+      <button class="btn primary" type="submit">Speichern</button>
+    </div>
+  </form>
+</dialog>
+
+<!-- Backup server -->
+<dialog id="dlg-backup-server" class="dlg wide" aria-labelledby="backup-server-title">
+  <form method="dialog" id="form-backup-server">
+    <h2 id="backup-server-title">Sicherungsserver</h2>
+    <label class="check"><input type="checkbox" name="enabled"> Neue Sicherungen auf einen Server kopieren (SFTP über SSH)</label>
+    <div class="grid2">
+      <label>Server<input name="host" maxlength="200" autocomplete="off" placeholder="nas.example.org"></label>
+      <label>Port<input name="port" type="number" min="1" max="65535"></label>
+      <label>Benutzer<input name="user" maxlength="80" autocomplete="off"></label>
+      <label>Verzeichnis<input name="path" maxlength="300" autocomplete="off" placeholder="azulejo oder /srv/backup/azulejo"></label>
+    </div>
+    <fieldset>
+      <legend>Anmeldung</legend>
+      <label class="check"><input type="radio" name="auth" value="key"> SSH-Schlüssel von Azulejo (empfohlen)</label>
+      <label class="check"><input type="radio" name="auth" value="password"> Passwort</label>
+      <div id="server-key">
+        <label><span>Diese Zeile auf dem Server in <code>~/.ssh/authorized_keys</code> eintragen</span><textarea name="public_key" rows="3" readonly></textarea></label>
+        <button class="btn small" type="button" id="server-key-copy">Zeile kopieren</button>
+      </div>
+      <label id="server-pass"><span></span><input name="password" type="password" autocomplete="off"></label>
+    </fieldset>
+    <fieldset>
+      <legend>Auf dem Server behalten: je eine Sicherung der letzten</legend>
+      <div class="grid3 even">
+        <label>Tage<input name="daily" type="number" min="1" max="1000" required></label>
+        <label>Wochen<input name="weekly" type="number" min="0" max="1000" required></label>
+        <label>Monate<input name="monthly" type="number" min="0" max="1000" required></label>
+      </div>
+    </fieldset>
+    <div class="notice" id="server-fingerprint" role="alert" hidden></div>
+    <p class="err" role="alert" hidden></p>
+    <div class="actions">
+      <button class="btn" type="button" data-close>Abbrechen</button>
+      <button class="btn primary" type="submit" id="server-save">Speichern</button>
     </div>
   </form>
 </dialog>
