@@ -38,16 +38,18 @@ More pictures: [display settings](#display-and-accessibility), [tile editor](#ti
 - **Login**: local users (bcrypt) and **SSO via OpenID Connect / OAuth2**, tested against EGroupware. Groups and the admin role can come from the SSO provider.
 - **Backup and restore**: scheduled, checked and optionally encrypted backups, copied to your backup server over SSH, with retention rules. Restore in the browser from a local backup, from the server or from a file.
 - **Single static binary**, SQLite (pure Go) on a volume, multi-arch image for `amd64` and `arm64` (Raspberry Pi 4).
+- **Low resource usage**: about 20 MB of RAM, measured in everyday use on a Raspberry Pi 4. The image is a download of about 6 MB.
 
 ## What is different?
 
 There are already many good dashboards. [Homarr](https://homarr.dev), [homepage](https://gethomepage.dev), [Dashy](https://dashy.to) and [Glance](https://github.com/glanceapp/glance) can show live data from your services in widgets. Azulejo deliberately does not. It is a **portal**: a small start page that takes several people, at home or on the road, to the right application.
 
-- **Small on purpose.** One binary and one SQLite file in one container. No widgets, no status checks, no integrations to maintain.
+- **Small on purpose.** One binary and one SQLite file in one container, about 20 MB of RAM on a Raspberry Pi 4. No widgets, no status checks, no integrations to maintain.
 - **Two addresses per tile.** Each tile can have an internal and a public link. Azulejo detects, also behind a reverse proxy, whether you are at home or outside, and makes internal links inactive when they would not work.
 - **Shared and personal.** Admins maintain tiles for everyone or for selected groups, and every user can add their own tiles and favorites. Admin is a role, not a single account: any number of users can have it, also through a group from your SSO provider.
 - **Everything in the browser.** Tiles, users and groups are managed in the user interface, not in YAML files. Local accounts and SSO work side by side.
 - **No lockout.** If you lose the admin password, [one command](#forgot-the-admin-password) restores access.
+- **Backups included.** Azulejo backs itself up every day, on request encrypted and copied to another machine over SSH, and restores in the browser. See [Backup and restore](#backup-and-restore).
 - **Accessibility matters.** Keyboard operation, screen reader labels, high contrast, larger tiles and a list view are built in, see [Display and accessibility](#display-and-accessibility).
 
 Some of this exists elsewhere too. Homarr, for example, also has users, groups and SSO. If you want widgets, integrations or live status, one of the projects above is the better choice.
