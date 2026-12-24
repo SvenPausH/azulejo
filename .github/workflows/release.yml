@@ -1,0 +1,92 @@
+name: Release
+
+# A tag such as v1.2.3 publishes a release with the programs for Linux.
+# Pull requests build and test the same files without publishing them.
+on:
+  push:
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - run: go vet ./...
+      - run: go test ./...
+      - name: Build
+        run: |
+          case "$GITHUB_REF" in
+            refs/tags/v*) version=${GITHUB_REF#refs/tags/v} ;;
+            *) version=dev ;;
+          esac
+          packaging/build.sh "$version"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: dist
+          path: dist
+          if-no-files-found: error
+
+  # Installs the service as described in docs/linux-service.md.
+  install:
+    needs: build
+    strategy:
+      matrix:
+        include:
+          - { arch: amd64, runner: ubuntu-latest }
+          - { arch: arm64, runner: ubuntu-24.04-arm }
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: dist
+      - name: Install
+        run: |
+          sha256sum -c SHA256SUMS
+          tar xzf azulejo-linux-${{ matrix.arch }}.tar.gz
+          cd azulejo-linux-${{ matrix.arch }}
+          sudo useradd --system --user-group --home-dir /var/lib/azulejo --shell /usr/sbin/nologin azulejo
+          sudo install -m 755 azulejo /usr/local/bin/
+          sudo install -m 600 azulejo.env /etc/
+          sudo install -m 644 azulejo.service /etc/systemd/system/
+          sudo systemctl daemon-reload
+          sudo systemctl enable --now azulejo
+      - name: Check
+        run: |
+          curl -fsS --retry 10 --retry-delay 1 --retry-all-errors http://127.0.0.1:8080/healthz
+          cli() { sudo -u azulejo AZULEJO_DATA=/var/lib/azulejo azulejo "$@"; }
+          cli -backup
+          cli -list-backups | tee /dev/stderr | grep -q azulejo-
+          cli -reset-admin | grep -q 'New password'
+          sudo systemctl restart azulejo
+          curl -fsS --retry 10 --retry-delay 1 --retry-all-errors http://127.0.0.1:8080/api/state
+      - if: always()
+        run: sudo journalctl -u azulejo --no-pager
+
+  publish:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: install
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: dist
+          path: dist
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          # A version such as v1.2.3-rc1 is only a preview.
+          case "$TAG" in *-*) pre=--prerelease ;; *) pre= ;; esac
+          gh release create "$TAG" dist/* --verify-tag --title "Azulejo ${TAG#v}" --generate-notes $pre

@@ -2,3 +2,4 @@
 /azulejo
 *.db
 *.db-*
+/dist/

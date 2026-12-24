@@ -4,3 +4,5 @@ data
 *.md
 docs
 docker-compose.yml
+dist
+packaging

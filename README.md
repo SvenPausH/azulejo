@@ -5,7 +5,7 @@
 <h1 align="center">Azulejo</h1>
 
 A small, self-hosted **app portal**: a tile dashboard for the applications you run at home.
-One Docker container, no separate web server, no database server.
+One Docker container or [a single program](#without-docker), no separate web server, no database server.
 
 *Azulejo* is the Portuguese word for the painted ceramic tiles you see on walls in Lisbon and Porto.
 
@@ -70,9 +70,13 @@ volumes:
 `docker compose up -d`, open `http://<host>:8080` and log in as `admin`.
 If you do not set `AZULEJO_ADMIN_PASSWORD`, a random password is printed once to the container log (`docker logs azulejo`).
 
+### Without Docker
+
+Every [release](https://github.com/SvenPausH/azulejo/releases) has the finished program for Linux on `arm64` (Raspberry Pi with a 64-bit system) and `amd64` (PC, server). It needs nothing else installed. [Azulejo without Docker](docs/linux-service.md) shows how to set it up as a systemd service, update it, and move an existing installation out of Docker.
+
 ### Forgot the admin password?
 
-Either run, while the container is up:
+Without Docker, see [the commands there](docs/linux-service.md#command-line). With Docker, either run, while the container is up:
 
 ```sh
 docker exec azulejo /azulejo -reset-admin
@@ -271,6 +275,8 @@ go test ./...
 The frontend is plain HTML, CSS and JavaScript in `web/`, embedded into the binary. No build step.
 
 Images are built by GitHub Actions (`.github/workflows/docker.yml`) for `linux/amd64` and `linux/arm64` and pushed to `ghcr.io` on every push to `main` and for tags `v*`.
+
+A tag such as `v1.2.3` also publishes a release with the programs for Linux (`.github/workflows/release.yml`). `packaging/build.sh 1.2.3` builds the same files locally into `dist/`.
 
 ## License
 

@@ -1,0 +1,36 @@
+[Unit]
+Description=Azulejo app portal
+Documentation=https://github.com/SvenPausH/azulejo
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+User=azulejo
+Group=azulejo
+Environment=AZULEJO_DATA=/var/lib/azulejo
+EnvironmentFile=/etc/azulejo.env
+ExecStart=/usr/local/bin/azulejo
+Restart=on-failure
+RestartSec=5
+
+# /var/lib/azulejo is the only place the service may write to. If you set
+# AZULEJO_BACKUP_DIR to another directory, allow it with ReadWritePaths=.
+StateDirectory=azulejo
+StateDirectoryMode=0700
+UMask=0077
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+NoNewPrivileges=true
+CapabilityBoundingSet=
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictNamespaces=true
+LockPersonality=true
+SystemCallArchitectures=native
+
+[Install]
+WantedBy=multi-user.target
