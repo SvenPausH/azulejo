@@ -223,7 +223,7 @@ Admins find everything under *Verwaltung → Sicherung*. By default Azulejo make
 
 **What is in it:** a consistent snapshot of the database (users, groups, tiles, favorites, profile pictures) and the logos in use. Every backup is read back and checked before it is listed or copied.
 
-**What is not in it:** the environment variables, so keep your `docker-compose.yml` with the SSO secret somewhere safe too, and the backup settings themselves (`/data/backup.json`), because they contain the passphrase and the access to the backup server.
+**What is not in it:** the environment variables, so keep your `docker-compose.yml` with the SSO secret somewhere safe too, and the backup settings themselves (`/data/backup.json`), because they contain the passphrase and the access to the backup and mail server.
 
 **Encryption** (recommended, off by default): backups contain user data and password hashes. With a passphrase they are encrypted in the [age](https://age-encryption.org) format. Keep the passphrase outside of this device, without it the backups are lost.
 
@@ -236,7 +236,11 @@ Under *Sicherungsserver*, enter host, user and directory of any machine with SSH
 
 From then on every new scheduled or manual backup is copied after it was checked. If the server is not reachable, Azulejo tries again every hour. The list shows local backups and those on the server. Use a separate directory for each Azulejo installation.
 
-If a backup or a transfer fails, admins see a warning in the menu and in the *Sicherung* tab.
+### When something fails
+
+Admins see a warning in the menu and in the *Sicherung* tab. Under *E-Mail bei Fehlern* you can also set up an email through your mail server (SMTP with STARTTLS or TLS; unencrypted only without a login). It is sent as soon as a backup or a transfer fails, then at most once a day while the problem lasts, and once more when everything works again. *Speichern und testen* sends a test message. The mail settings are stored in `/data/backup.json` as well.
+
+Azulejo cannot report that it is not running at all. If you need that, monitor `/healthz` from another device.
 
 ### Retention
 
@@ -246,7 +250,7 @@ You set how many days, weeks and months to keep, separately for local backups an
 
 Open a backup in the list, or use *Importieren* for a file. Azulejo checks it first (complete, undamaged, not from a newer version) and shows what is in it. Only after you confirm, the current state is saved as a safety backup (the last 3 are kept) and replaced. Everyone has to log in again, with the passwords from the backup.
 
-**New device:** start an empty Azulejo, log in as the initial admin, set up the backup server and restore from there. The new installation has a new SSH key, so its line has to be added on the server first. Afterwards set encryption, schedule and retention again.
+**New device:** start an empty Azulejo, log in as the initial admin, set up the backup server and restore from there. The new installation has a new SSH key, so its line has to be added on the server first. Afterwards set encryption, schedule, retention and email again.
 
 **Nobody can log in?** The command line works without a login, also while the container is running:
 

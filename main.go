@@ -184,6 +184,8 @@ func (a *App) routes() http.Handler {
 		mux.HandleFunc("PUT /api/admin/backups/settings", requireAdmin(b.handleSettings))
 		mux.HandleFunc("PUT /api/admin/backups/server", requireAdmin(b.handleServer))
 		mux.HandleFunc("POST /api/admin/backups/server/test", requireAdmin(b.handleServerTest))
+		mux.HandleFunc("PUT /api/admin/backups/mail", requireAdmin(b.handleMail))
+		mux.HandleFunc("POST /api/admin/backups/mail/test", requireAdmin(b.handleMailTest))
 		mux.HandleFunc("GET /api/admin/backups/server/files", requireAdmin(b.handleServerFiles))
 		mux.HandleFunc("GET /api/admin/backups/files/{name}", requireAdmin(b.handleDownload))
 		mux.HandleFunc("DELETE /api/admin/backups/files/{name}", requireAdmin(b.handleDelete))

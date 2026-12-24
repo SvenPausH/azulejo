@@ -29,6 +29,7 @@ type backupStore struct {
 	Passphrase string       `json:"passphrase,omitempty"`
 	Server     ServerConfig `json:"server"`
 	SSHKey     string       `json:"ssh_key,omitempty"`
+	Mail       MailConfig   `json:"mail"`
 	State      backupState  `json:"state"`
 }
 
@@ -44,7 +45,9 @@ type backupState struct {
 	Error       string    `json:"error"`
 	UploadOK    time.Time `json:"upload_ok,omitzero"`
 	UploadError string    `json:"upload_error"`
-	Pending     []string  `json:"pending"` // not on the server yet
+	Pending     []string  `json:"pending"`            // not on the server yet
+	MailedAt    time.Time `json:"mailed_at,omitzero"` // last email about a problem that still lasts
+	MailError   string    `json:"mail_error"`
 }
 
 func loadBackupStore(dataDir string) *backupStore {
@@ -53,6 +56,7 @@ func loadBackupStore(dataDir string) *backupStore {
 		Schedule: Schedule{Enabled: true, Weekday: -1, Time: "03:00"},
 		Keep:     Keep{Daily: 7, Weekly: 4, Monthly: 6},
 		Server:   ServerConfig{Port: 22, Path: "azulejo", Auth: "key", Keep: Keep{Daily: 7, Weekly: 4, Monthly: 6}},
+		Mail:     MailConfig{Port: 587, Security: "starttls"},
 	}
 	data, err := os.ReadFile(s.path)
 	if err == nil {
@@ -117,6 +121,8 @@ type backupService struct {
 	// The backup an admin has opened and may restore after looking at it.
 	opened struct{ token, dir string }
 
+	lastMailTry time.Time // last failed email, only used by the scheduler
+
 	job sync.Mutex // one backup, transfer or restore at a time
 }
 
@@ -156,7 +162,7 @@ func (b *backupService) failed() bool {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	st := b.store.State
-	return st.Error != "" || (b.store.Server.Enabled && st.UploadError != "")
+	return st.Error != "" || (b.store.Mail.Enabled && st.MailError != "") || (b.store.Server.Enabled && st.UploadError != "")
 }
 
 // ---------- running ----------
@@ -182,6 +188,7 @@ func (b *backupService) schedule() {
 				lastUpload = now
 			}
 		}
+		b.notify(time.Now())
 		time.Sleep(time.Minute)
 	}
 }
@@ -336,7 +343,7 @@ func backupErr(w http.ResponseWriter, err error) {
 	json.NewEncoder(w).Encode(map[string]string{"error": err.Error(), "code": kind})
 }
 
-// handleList never returns passphrase, password or private key.
+// handleList never returns passphrase, passwords or private key.
 func (b *backupService) handleList(w http.ResponseWriter, r *http.Request) {
 	s := b.settings()
 	if s.SSHKey == "" {
@@ -359,6 +366,8 @@ func (b *backupService) handleList(w http.ResponseWriter, r *http.Request) {
 	}
 	server := s.Server
 	server.Password, server.HostKey = "", ""
+	mail := s.Mail
+	mail.Password = ""
 	now := time.Now()
 	zone, _ := now.Zone()
 	resp := map[string]any{
@@ -370,6 +379,8 @@ func (b *backupService) handleList(w http.ResponseWriter, r *http.Request) {
 		"server":         server,
 		"has_password":   s.Server.Password != "",
 		"trusted":        s.Server.HostKey != "",
+		"mail":           mail,
+		"has_mail_pass":  s.Mail.Password != "",
 		"public_key":     publicKeyLine(s.SSHKey),
 		"state":          s.State,
 		"zone":           zone,

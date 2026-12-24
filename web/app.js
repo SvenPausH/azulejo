@@ -486,6 +486,7 @@
       case 'shared-new': openTileEditor(null, true); break;
       case 'backup-settings': openBackupSettings(); break;
       case 'backup-server': openBackupServer(); break;
+      case 'backup-mail': openBackupMail(); break;
       case 'backup-import': openRestore(null); break;
     }
   });
@@ -1061,6 +1062,8 @@
         : [`${b.server.host}: `, st.upload_ok ? `zuletzt übertragen ${when(st.upload_ok)}` : 'noch nichts übertragen',
           st.pending && st.pending.length ? `, ${st.pending.length} noch offen (neuer Versuch stündlich)` : null,
           problem ? bad(problem) : null]],
+      ['E-Mail bei Fehlern', !b.mail.enabled ? 'nicht eingerichtet'
+        : [`an ${b.mail.to}`, st.mail_error ? bad(`Versand fehlgeschlagen: ${st.mail_error}`) : null]],
     ];
     let tip = '';
     if (!b.server.enabled) tip = 'Die Sicherungen liegen nur auf diesem Gerät. Gegen einen Defekt des Datenträgers hilft erst eine Kopie auf einem Server oder ein Download.';
@@ -1296,6 +1299,51 @@
         if (enabled) await testServer('');
         else { $('#dlg-backup-server').close(); await loadServerFiles(); toast('Gespeichert.'); }
       });
+    } catch (err) { showErr(f, err.message); }
+  });
+
+  // email about failures
+  function updateMailUI() {
+    const f = $('#form-backup-mail');
+    const on = f.enabled.checked;
+    $('#mail-login').hidden = f.security.value === 'none';
+    $('#mail-pass').textContent = state.backup.has_mail_pass ? 'Passwort (leer = unverändert)' : 'Passwort';
+    f.to.required = f.from.required = f.host.required = on;
+    $('#mail-save').textContent = on ? 'Speichern und testen' : 'Speichern';
+  }
+  function openBackupMail() {
+    const f = $('#form-backup-mail');
+    if (!state.backup) return;
+    f.reset();
+    showErr(f, '');
+    for (const k of ['to', 'from', 'host', 'security', 'port', 'user']) f[k].value = state.backup.mail[k];
+    f.enabled.checked = state.backup.mail.enabled;
+    updateMailUI();
+    $('#dlg-backup-mail').showModal();
+  }
+  $('#form-backup-mail').addEventListener('change', (e) => {
+    const f = e.currentTarget;
+    const usual = { starttls: '587', tls: '465', none: '25' };
+    if (e.target === f.security && Object.values(usual).includes(f.port.value)) f.port.value = usual[f.security.value];
+    updateMailUI();
+  });
+  $('#form-backup-mail').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const f = e.target;
+    showErr(f, '');
+    const on = f.enabled.checked;
+    const login = f.security.value !== 'none';
+    try {
+      await busy($('#mail-save'), on ? 'Sende Test-Mail…' : 'Speichere…', async () => {
+        await api('PUT', '/api/admin/backups/mail', {
+          enabled: on, to: f.to.value, from: f.from.value, host: f.host.value, port: Number(f.port.value), security: f.security.value,
+          user: login ? f.user.value : '', password: login ? f.password.value : '',
+        });
+        await loadBackups();
+        if (on) await api('POST', '/api/admin/backups/mail/test');
+      });
+      $('#dlg-backup-mail').close();
+      toast(on ? 'Gespeichert. Die Test-Mail ist unterwegs.' : 'Gespeichert.');
     } catch (err) { showErr(f, err.message); }
   });
 

@@ -123,6 +123,7 @@
     <div class="tab-actions">
       <button class="btn" type="button" data-action="backup-settings">Zeitplan und Löschregeln</button>
       <button class="btn" type="button" data-action="backup-server">Sicherungsserver</button>
+      <button class="btn" type="button" data-action="backup-mail">E-Mail bei Fehlern</button>
       <button class="btn" type="button" data-action="backup-import">Importieren</button>
       <button class="btn primary" type="button" id="backup-now">Jetzt sichern</button>
     </div>
@@ -374,6 +375,31 @@
     <div class="actions">
       <button class="btn" type="button" data-close>Abbrechen</button>
       <button class="btn primary" type="submit" id="server-save">Speichern</button>
+    </div>
+  </form>
+</dialog>
+
+<!-- Email about failed backups -->
+<dialog id="dlg-backup-mail" class="dlg wide" aria-labelledby="backup-mail-title">
+  <form method="dialog" id="form-backup-mail">
+    <h2 id="backup-mail-title">E-Mail bei Fehlern</h2>
+    <label class="check"><input type="checkbox" name="enabled"> E-Mail senden, wenn eine Sicherung oder ihre Übertragung fehlschlägt</label>
+    <div class="grid2">
+      <label>Empfänger<input name="to" maxlength="500" autocomplete="off" inputmode="email" placeholder="admin@example.org, …"></label>
+      <label>Absender<input name="from" maxlength="200" autocomplete="off" inputmode="email" placeholder="azulejo@example.org"></label>
+      <label>Mailserver (SMTP)<input name="host" maxlength="200" autocomplete="off" placeholder="mail.example.org"></label>
+      <label>Verschlüsselung<select name="security"><option value="starttls">STARTTLS (meist Port 587)</option><option value="tls">TLS (meist Port 465)</option><option value="none">keine (nur im eigenen Netz)</option></select></label>
+      <label>Port<input name="port" type="number" min="1" max="65535" required></label>
+    </div>
+    <div class="grid2" id="mail-login">
+      <label>Benutzer<input name="user" maxlength="200" autocomplete="off" placeholder="leer = ohne Anmeldung"></label>
+      <label><span id="mail-pass"></span><input name="password" type="password" autocomplete="off"></label>
+    </div>
+    <p class="hint">Bei einem Fehler kommt sofort eine Nachricht, danach höchstens eine am Tag, und eine weitere, sobald alles wieder läuft.</p>
+    <p class="err" role="alert" hidden></p>
+    <div class="actions">
+      <button class="btn" type="button" data-close>Abbrechen</button>
+      <button class="btn primary" type="submit" id="mail-save">Speichern</button>
     </div>
   </form>
 </dialog>
