@@ -177,13 +177,13 @@ a { color: var(--blue); }
 label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: var(--muted); margin-bottom: 10px; }
 label.check { flex-direction: row; align-items: center; gap: 8px; color: var(--text); font-size: 14px; }
 label.pad { padding-top: 22px; }
-input, select {
+input, select, textarea {
   font: inherit; color: var(--text); background: var(--bg); border: 1px solid var(--field);
   border-radius: 10px; padding: 8px 10px; min-width: 0;
 }
 input[type=color] { padding: 2px; height: 38px; }
 input[type=checkbox], input[type=radio] { width: 18px; height: 18px; accent-color: var(--blue); }
-input:focus, select:focus, button:focus-visible, a:focus-visible, label:has(> input[type=file]:focus-visible) {
+input:focus, select:focus, textarea:focus, button:focus-visible, a:focus-visible, label:has(> input[type=file]:focus-visible) {
   outline: 2px solid var(--blue-2); outline-offset: 1px;
 }
 #content:focus, #edit-bar:focus, #admin-title:focus { outline: none; }
@@ -353,7 +353,7 @@ a.chip:hover { border-color: var(--blue-2); color: var(--blue); }
   border-bottom: 2px solid transparent; white-space: nowrap;
 }
 .tabs button.active { color: var(--blue); border-bottom-color: var(--blue); font-weight: 600; }
-.tab-actions { display: flex; justify-content: flex-end; margin-bottom: 10px; }
+.tab-actions { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; margin-bottom: 10px; }
 .filters { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px 12px; margin-bottom: 12px; }
 .filters label { margin: 0; flex: 0 1 150px; }
 .filters .q { flex: 1 1 220px; }
@@ -378,6 +378,12 @@ table.list tr:last-child td { border-bottom: 0; }
 table.list td.r { text-align: right; white-space: nowrap; }
 .pill { display: inline-block; font-size: 12px; padding: 1px 8px; border-radius: 999px; background: var(--blue-soft); color: var(--blue); margin: 1px 2px; }
 .pill.warn { background: color-mix(in srgb, var(--warn) 10%, transparent); color: var(--warn); }
+.backup-status { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; margin-bottom: 12px; }
+.backup-status dl { display: grid; grid-template-columns: max-content 1fr; gap: 4px 16px; margin: 0; }
+.backup-status dt { color: var(--muted); }
+.backup-status dd { margin: 0; overflow-wrap: anywhere; }
+.backup-status .hint { margin: 8px 0 0; }
+.bad { color: var(--danger); }
 .mini-logo { width: 22px; height: 22px; object-fit: contain; vertical-align: middle; margin-right: 8px; border-radius: 4px; }
 
 /* ---------- dialogs ---------- */
@@ -392,6 +398,16 @@ table.list td.r { text-align: right; white-space: nowrap; }
 .dlg h2 { margin: 0 0 14px; font-size: 19px; }
 .actions { display: flex; gap: 8px; justify-content: flex-end; margin-top: 14px; align-items: center; }
 .actions .grow { flex: 1; }
+.stack { display: flex; flex-direction: column; gap: 8px; }
+.file-name { overflow-wrap: anywhere; }
+.even { grid-template-columns: 1fr 1fr 1fr; }
+.even input { width: 100%; }
+textarea { width: 100%; resize: vertical; font-family: ui-monospace, monospace; font-size: 12px; overflow-wrap: anywhere; }
+.notice { border: 2px solid var(--warn); border-radius: 12px; padding: 10px 12px; }
+.notice p { margin: 0 0 8px; }
+.notice code { overflow-wrap: anywhere; }
+.compare { width: 100%; border-collapse: collapse; margin: 8px 0; }
+.compare th, .compare td { padding: 5px 8px; text-align: left; border-bottom: 1px solid var(--line); }
 .sep { display: flex; align-items: center; gap: 10px; color: var(--muted); font-size: 13px; margin: 14px 0; }
 .sep::before, .sep::after { content: ""; flex: 1; border-top: 1px solid var(--line); }
 .group-checks { display: flex; flex-wrap: wrap; gap: 4px 16px; padding: 4px 0 6px; }
@@ -447,7 +463,9 @@ table.list td.r { text-align: right; white-space: nowrap; }
   .tile .links { gap: 4px; }
   [data-size=normal] .tile .links { flex-wrap: nowrap; }
   .tile .badge { top: 4px; right: 4px; font-size: calc(9px * var(--scale)); padding: 0 4px; }
-  .grid2, .grid3 { grid-template-columns: 1fr; }
+  .grid2, .grid3:not(.even) { grid-template-columns: 1fr; }
+  .backup-status dl { grid-template-columns: 1fr; gap: 0; }
+  .backup-status dd { margin-bottom: 6px; }
   label.pad { padding-top: 0; }
   .edit-bar { top: 97px; }
   .filters label { flex: 1 1 calc(50% - 12px); }

@@ -28,11 +28,15 @@ type App struct {
 	sso     *SSO
 	icons   *iconIndex
 	limiter *loginLimiter
+	backup  *backupService
 }
 
 func main() {
 	healthcheck := flag.Bool("healthcheck", false, "check if the server answers and exit")
 	resetAdminFlag := flag.Bool("reset-admin", false, "reset the initial admin's password and exit (docker exec azulejo /azulejo -reset-admin)")
+	backupFlag := flag.Bool("backup", false, "write a backup to the backup directory and exit")
+	listFlag := flag.Bool("list-backups", false, "list the local backups and exit")
+	restoreFlag := flag.String("restore", "", "restore a backup (name from -list-backups, or a path) and exit; AZULEJO_BACKUP_PASSPHRASE for an encrypted one")
 	flag.Parse()
 	cfg := loadConfig()
 	if *healthcheck {
@@ -49,6 +53,27 @@ func main() {
 			log.Fatalf("reset admin: %v", err)
 		}
 		fmt.Printf("Admin %q reset. New password: %s\n", cfg.AdminUser, pass)
+		return
+	}
+
+	if *backupFlag || *listFlag || *restoreFlag != "" {
+		db, err := openDB(cfg.DataDir)
+		if err != nil {
+			log.Fatalf("database: %v", err)
+		}
+		a := &App{cfg: cfg, db: db}
+		switch {
+		case *restoreFlag != "":
+			err = a.cliRestore(*restoreFlag, os.Getenv("AZULEJO_BACKUP_PASSPHRASE"))
+		case *listFlag:
+			err = a.cliListBackups()
+		default:
+			_, err = a.createBackup(kindManual, loadBackupStore(cfg.DataDir).passphrase())
+		}
+		db.Close()
+		if err != nil {
+			log.Fatalf("backup: %v", err)
+		}
 		return
 	}
 
@@ -79,6 +104,8 @@ func main() {
 		log.Printf("==============================================================")
 	}
 	go a.cleanupSessions()
+	a.backup = newBackupService(a)
+	go a.backup.schedule()
 	if cfg.OIDC.Enabled {
 		log.Printf("SSO enabled (%s), redirect URL %s", cfg.OIDC.Name, cfg.OIDC.RedirectURL)
 	}
@@ -150,6 +177,23 @@ func (a *App) routes() http.Handler {
 	mux.HandleFunc("POST /api/admin/groups", requireAdmin(a.handleGroupCreate))
 	mux.HandleFunc("PUT /api/admin/groups/{id}", requireAdmin(a.handleGroupUpdate))
 	mux.HandleFunc("DELETE /api/admin/groups/{id}", requireAdmin(a.handleGroupDelete))
+
+	if b := a.backup; b != nil {
+		mux.HandleFunc("GET /api/admin/backups", requireAdmin(b.handleList))
+		mux.HandleFunc("POST /api/admin/backups", requireAdmin(b.handleCreate))
+		mux.HandleFunc("PUT /api/admin/backups/settings", requireAdmin(b.handleSettings))
+		mux.HandleFunc("PUT /api/admin/backups/server", requireAdmin(b.handleServer))
+		mux.HandleFunc("POST /api/admin/backups/server/test", requireAdmin(b.handleServerTest))
+		mux.HandleFunc("PUT /api/admin/backups/mail", requireAdmin(b.handleMail))
+		mux.HandleFunc("POST /api/admin/backups/mail/test", requireAdmin(b.handleMailTest))
+		mux.HandleFunc("GET /api/admin/backups/server/files", requireAdmin(b.handleServerFiles))
+		mux.HandleFunc("GET /api/admin/backups/files/{name}", requireAdmin(b.handleDownload))
+		mux.HandleFunc("DELETE /api/admin/backups/files/{name}", requireAdmin(b.handleDelete))
+		mux.HandleFunc("POST /api/admin/backups/files/{name}/upload", requireAdmin(b.handleUpload))
+		mux.HandleFunc("POST /api/admin/backups/open", requireAdmin(b.handleOpen))
+		mux.HandleFunc("POST /api/admin/backups/import", requireAdmin(b.handleImport))
+		mux.HandleFunc("POST /api/admin/backups/restore", requireAdmin(b.handleRestore))
+	}
 
 	if a.cfg.OIDC.Enabled {
 		mux.HandleFunc("GET /auth/oidc/start", a.handleOIDCStart)

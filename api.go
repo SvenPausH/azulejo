@@ -78,6 +78,9 @@ func (a *App) handleState(w http.ResponseWriter, r *http.Request) {
 		"sso":     map[string]any{"enabled": a.cfg.OIDC.Enabled, "name": a.cfg.OIDC.Name},
 		"version": version,
 	}
+	if u != nil && u.IsAdmin && a.backup != nil {
+		resp["backup_failed"] = a.backup.failed()
+	}
 	if u != nil {
 		groups, err := a.listGroups()
 		if err != nil {

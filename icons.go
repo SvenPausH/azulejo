@@ -354,7 +354,7 @@ func setIconHeaders(w http.ResponseWriter, ext string) {
 
 func (a *App) handleIconFile(w http.ResponseWriter, r *http.Request) {
 	name := filepath.Base(r.URL.Path)
-	if !regexp.MustCompile(`^[A-Za-z0-9_-]+\.(png|svg|jpg|webp|gif|ico)$`).MatchString(name) {
+	if !iconNameRe.MatchString(name) {
 		http.NotFound(w, r)
 		return
 	}
